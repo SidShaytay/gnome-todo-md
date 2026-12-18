@@ -106,11 +106,8 @@ export class RowFactory {
         // Limit the visual indent so unusually deep lists still leave space for the task.
         const columns = (task.indent ?? '').replaceAll('\t', '    ').length;
         const offset = Math.min(columns, 8) * 7;
-        if (lines.get_text_direction() === Clutter.TextDirection.RTL) {
-            lines.margin_right = offset;
-        } else {
-            lines.margin_left = offset;
-        }
+        const leadingEdge = lines.get_text_direction() === Clutter.TextDirection.RTL ? 'right' : 'left';
+        lines.set_style(`padding-${leadingEdge}: ${offset}px;`);
         const label = new St.Label({
             text: task.text,
             style_class: task.done ? 'todo-text todo-done' : 'todo-text',
