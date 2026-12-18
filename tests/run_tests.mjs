@@ -1218,6 +1218,14 @@ function testSerializeDocument() {
         Storage.serializeDocument(Storage.parseDocument(CANONICAL)) === CANONICAL,
         JSON.stringify(Storage.serializeDocument(Storage.parseDocument(CANONICAL))));
 
+    const nested = '# TODO\n## Notes\n- [ ] parent\n  - [ ] child\n\t- [x] deeper\n';
+    const nestedDoc = Storage.parseDocument(nested);
+    const nestedTasks = Storage.categoryTasks(nestedDoc.categories[0]);
+    record('nested tasks retain their indentation for display',
+        JSON.stringify(nestedTasks.map(task => task.indent)) === JSON.stringify(['', '  ', '\t']), '');
+    record('category changes preserve nested task indentation',
+        Storage.renameCategory(nested, 'Notes', 'Later') === nested.replace('## Notes', '## Later'), '');
+
     // Real-world shape: blanks between the title and the first '##' (implicit
     // General holding only extras) must not gain a '## General' heading.
     const REAL_LIKE = '# My TODOs\n\n\n## Notes\n- keep me\n\n- [x] done\n';

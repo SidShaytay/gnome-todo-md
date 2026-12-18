@@ -103,6 +103,14 @@ export class RowFactory {
         ].filter(([, text]) => text !== null);
         const categoryHint = inSavedView ? `Category: ${categoryName || 'Unnamed category'}` : '';
         const {lines, firstLine, buttons} = this.makeTagLines(row, details, task, snapshot, categoryHint);
+        // Limit the visual indent so unusually deep lists still leave space for the task.
+        const columns = (task.indent ?? '').replaceAll('\t', '    ').length;
+        const offset = Math.min(columns, 8) * 7;
+        if (lines.get_text_direction() === Clutter.TextDirection.RTL) {
+            lines.margin_right = offset;
+        } else {
+            lines.margin_left = offset;
+        }
         const label = new St.Label({
             text: task.text,
             style_class: task.done ? 'todo-text todo-done' : 'todo-text',

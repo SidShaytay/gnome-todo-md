@@ -179,7 +179,8 @@ const deriveText = raw =>
     raw.replace(/@(\w+)\(([^)]+)\)/g, '').replace(/\s+/g, ' ').trim();
 
 // Build a task item from raw text and checkbox state.
-const makeTaskItem = (raw, done) => ({
+const makeTaskItem = (raw, done, indent) => ({
+    indent,
     type: 'task',
     raw,
     done,
@@ -243,9 +244,10 @@ export function parseDocument(content) {
         }
 
         // Checkbox task line; it carries its 0-based line index.
-        const taskMatch = line.match(/^\s*-\s+\[([ xX])\]\s+(.*)$/);
+        const taskMatch = line.match(/^([ \t]*)-\s+\[([ xX])\]\s+(.*)$/);
         if (taskMatch) {
-            const item = makeTaskItem(taskMatch[2], taskMatch[1].toLowerCase() === 'x');
+            const [, indent, checked, raw] = taskMatch;
+            const item = makeTaskItem(raw, checked.toLowerCase() === 'x', indent);
             item.index = i;
             ensureCategory().items.push(item);
             continue;
@@ -305,7 +307,7 @@ export function serializeDocument(doc) {
     const pushItems = items => {
         for (const item of items) {
             lines.push(item.type === 'task'
-                ? `- [${item.done ? 'x' : ' '}] ${item.raw}`
+                ? `${item.indent ?? ''}- [${item.done ? 'x' : ' '}] ${item.raw}`
                 : item.raw);
         }
     };
