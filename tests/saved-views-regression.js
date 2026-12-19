@@ -64,7 +64,7 @@ function createView(ext, menu, name, configure) {
 
 async function exerciseViews(ext, menu, content, rail, expected) {
     const readyForTaskAction = () => until(
-        () => !ext._file.pending && ext._file.read().raw === expected.join('\r\n'),
+        () => !ext._file.pending && !ext._file.saving && ext._file.read().raw === expected.join('\r\n'),
         'The file monitor did not settle before the next task action');
     createView(ext, menu, 'Daily', dialog => {
         click(dialog, /^Repeat filter:/);
@@ -113,12 +113,12 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     await readyForTaskAction();
     taskRow(content, 5).activate(null);
     expected[5] = expected[5].replace('[ ]', '[x]');
-    assert(read() === expected.join('\r\n'), 'Completion toggled the wrong duplicate');
+    await until(() => read() === expected.join('\r\n'), 'Completion toggled the wrong duplicate');
     click(rail, 'View: Daily');
     await readyForTaskAction();
     taskRow(content, 2).activate(null);
     expected[2] = expected[2].replace('@due(2090-12-02 at', '@due(2090-12-03 at');
-    assert(read() === expected.join('\r\n'), 'Recurring completion failed to advance exactly one original line');
+    await until(() => read() === expected.join('\r\n'), 'Recurring completion failed to advance exactly one original line');
     checkRows(content, [4, 8, 11, 2, 3, 9], 'The recurrence did not re-sort within Daily');
     click(rail, 'View: önemli!!!');
     assert(actors(taskRow(content, 2)).some(actor => actor.text?.includes('2090-12-03 at 11:15')),
@@ -127,7 +127,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     await readyForTaskAction();
     click(taskRow(content, 8), 'Remove star');
     expected[8] = expected[8].replace(' @starred(1)', '');
-    assert(read() === expected.join('\r\n'), 'Unstarring changed the wrong source line');
+    await until(() => read() === expected.join('\r\n'), 'Unstarring changed the wrong source line');
     checkRows(content, [2, 4, 5, 9], 'A task that lost its star stayed in the important view');
     assert(taskRow(content, 4).has_key_focus(), 'Removing a star lost the next visible task');
     click(rail, 'View: Daily');
@@ -138,7 +138,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     click(menu.box, 'Delete Task');
     click(menu.box, 'Confirm delete task');
     expected.splice(4, 1);
-    assert(read() === expected.join('\r\n'), 'Deletion changed other Markdown bytes or line endings');
+    await until(() => read() === expected.join('\r\n'), 'Deletion changed other Markdown bytes or line endings');
     checkRows(content, dailyAfterChanges, 'Daily did not refresh after deletion');
     assert(taskRow(content, dailyAfterChanges[0]).has_key_focus(), 'Deleting the first task lost focus');
     click(rail, 'View: önemli!!!');
@@ -149,7 +149,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     expected[0] = '# Tasks updated externally';
     write(expected.join('\r\n'));
     staleStar.emit('clicked', 1);
-    assert(ext._menu._notice.visible && ext._menu._notice.text.includes('file changed'),
+    await until(() => ext._menu._notice.visible && ext._menu._notice.text.includes('file changed'),
         'An external edit caused a silent failure');
     assert(read() === expected.join('\r\n'), 'A stale displayed task overwrote an external Markdown write');
     await until(() => ext._file.read().raw === expected.join('\r\n') && !ext._file.pending,
@@ -175,7 +175,7 @@ async function runSession() {
     }
     await until(() => Main.extensionManager.lookup(UUID)?.stateObj?._indicator, 'The candidate did not load');
     const ext = Main.extensionManager.lookup(UUID).stateObj;
-    await until(() => !ext._file.pending && ext._file.read().raw === read(),
+    await until(() => !ext._file.pending && !ext._file.saving && ext._file.read().raw === read(),
         'The candidate did not read the private fixture');
     await smoke();
     const menu = ext._indicator.menu;

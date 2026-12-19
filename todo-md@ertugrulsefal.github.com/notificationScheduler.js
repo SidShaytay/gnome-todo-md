@@ -99,17 +99,40 @@ export class NotificationScheduler {
         this._timer = 0;
         this._source = null;
         this._sourceSignal = 0;
+        this._refreshId = 0;
+        this._migration = null;
     }
 
-    refresh(snapshot, path, saveIds) {
+    async refresh(snapshot, path, saveIds) {
+        const refreshId = ++this._refreshId;
+        this._stopTimer();
         this._tasks = [];
+        // A new refresh must not recover a journal that is still being written.
+        if (this._migration) {
+            await this._migration;
+            if (this._refreshId !== refreshId) {
+                return;
+            }
+        }
         if (snapshot.ok) {
             const journalKey = reminderKey([path, 'notifyid-migration']);
             this._recoverTaskIdMigration(snapshot.raw, journalKey);
             const {tasks, updated, transfers} = collectReminders(snapshot.raw, path, Boolean(saveIds));
             this._tasks = tasks;
             if (updated !== snapshot.raw) {
-                const result = this._saveTaskIds(updated, transfers, journalKey, saveIds);
+                const migration = this._saveTaskIds(updated, transfers, journalKey, saveIds);
+                this._migration = migration;
+                let result;
+                try {
+                    result = await migration;
+                } finally {
+                    if (this._migration === migration) {
+                        this._migration = null;
+                    }
+                }
+                if (this._refreshId !== refreshId) {
+                    return;
+                }
                 if (result === 'conflict' || result === 'pending') {
                     this._tasks = [];
                     this._stopTimer();
@@ -144,10 +167,14 @@ export class NotificationScheduler {
     }
 
     _saveTaskIds(updated, transfers, journalKey, saveIds) {
+        return saveIds(updated, replace => this._withMigrationJournal(transfers, journalKey, replace));
+    }
+
+    async _withMigrationJournal(transfers, journalKey, replace) {
         const previous = this._delivered;
         const migrated = transfers.filter(({from}) => from in previous);
         if (migrated.length === 0) {
-            return saveIds(updated);
+            return replace();
         }
 
         const staged = {...previous};
@@ -160,7 +187,11 @@ export class NotificationScheduler {
         }
         // The file must not expose a new ID until its prior delivery history is durable.
         Gio.Settings.sync();
-        const result = saveIds(updated);
+        const result = await replace();
+        if (!this._settings) {
+            // The next enable recovers the staged journal from the file.
+            return result;
+        }
         this._delivered = result === 'saved'
             ? settleTransfers(staged, journalKey, migrated, () => true) : previous;
         this._writeDelivered(this._delivered);
@@ -172,6 +203,7 @@ export class NotificationScheduler {
     }
 
     destroy() {
+        this._refreshId++;
         this._stopTimer();
         if (this._source) {
             this._source.disconnect(this._sourceSignal);

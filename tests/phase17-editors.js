@@ -35,7 +35,7 @@ function focusedTag(ext, index, name) {
 }
 
 async function settle(ext, expected = read()) {
-    await until(() => !ext._file.pending && ext._file.read().raw === expected,
+    await until(() => !ext._file.pending && !ext._file.saving && ext._file.read().raw === expected,
         'The file monitor did not settle');
     assert(read() === expected, 'The isolated Markdown bytes changed unexpectedly');
 }
@@ -112,7 +112,7 @@ async function testTaskActions(ext, keyboard) {
     if (!menu.isOpen) {
         menu.open(false);
     }
-    await until(() => !ext._file.pending && title(2)?.mapped && title(2).has_allocation(),
+    await until(() => !ext._file.pending && !ext._file.saving && title(2)?.mapped && title(2).has_allocation(),
         ['The first title was never allocated', menu.isOpen, ext._activeCategory,
             title(2)?.mapped, title(2)?.has_allocation()].join(' '));
     const point = async actor => {
@@ -349,6 +349,9 @@ async function testEditors() {
     const external = withReminder.replace('# Overlay editor fixture', '# Updated externally');
     write(external);
     click(dialog, 'Save changes');
+    await until(() => !ext._file.saving && actors(dialog).some(actor =>
+        actor.mapped && /file (changed|is loading)/i.test(actor.text ?? '')),
+    'A stale save did not finish reporting the conflict');
     assert(read() === external && ext._management.actor === dialog &&
         field(dialog, 'Task title').get_text() === 'Rejected local revision' &&
         actors(dialog).some(actor => actor.mapped && /file (changed|is loading)/i.test(actor.text ?? '')),
@@ -368,6 +371,21 @@ async function testEditors() {
         'The task stayed in its filter, or focus did not fall back to the selected view');
     console.log('Phase 17 editors: repeat controls and filter updates passed');
     await testTaskActions(ext, keyboard);
+
+    menu.open(false);
+    await until(() => menu.isOpen && taskRow(ext, 2)?.mapped && !ext._file.pending && !ext._file.saving,
+        'Could not reopen the task list for the in-flight draft test');
+    dialog = await openTaskEditor(ext, keyboard, 2, 'Edit task');
+    field(dialog, 'Task title').set_text('Saved while closing');
+    click(dialog, 'Save changes');
+    assert(ext._file.saving, 'The draft save was not in flight');
+    menu.close(false);
+    menu.open(false);
+    ext._tasks.openAdd(null, ext._file.read());
+    assert(!ext._management.actor && ext._menu._notice.text.includes('current task save'),
+        'Reopening the panel allowed a second editor to replace the saving draft');
+    await until(() => !ext._file.saving && read().includes('Saved while closing'),
+        'Closing the menu interrupted the accepted save');
     console.log('PHASE17_EDITORS_OK');
 }
 

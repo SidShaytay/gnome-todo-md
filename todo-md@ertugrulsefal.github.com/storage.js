@@ -338,12 +338,12 @@ export function serializeDocument(doc) {
 export function readTodoAsync(path, callback, cancellable = null) {
     const file = Gio.File.new_for_path(path);
     file.load_contents_async(cancellable, (source, result) => {
-        let content, etag;
+        let content, bytes, etag;
         try {
-            const [, bytes, loadedEtag] = source.load_contents_finish(result);
-            etag = loadedEtag;
+            [, bytes, etag] = source.load_contents_finish(result);
+            bytes ??= new Uint8Array();
             // A lossy decode would persist replacement characters on the next write.
-            content = bytes ? new TextDecoder('utf-8', {fatal: true}).decode(bytes) : '';
+            content = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
             if (content.includes('\0')) {
                 throw new TypeError('Unexpected NUL in Markdown');
             }
@@ -352,7 +352,7 @@ export function readTodoAsync(path, callback, cancellable = null) {
             callback({raw: '', ok: false, missing});
             return;
         }
-        callback({raw: content, ok: true, etag});
+        callback({raw: content, ok: true, bytes, etag});
     });
 }
 
@@ -418,8 +418,16 @@ export function deleteTask(content, index) {
     return lines.join('\n');
 }
 
+export function hasAmbiguousCategory(categories, name) {
+    const first = categories.findIndex(category => category.name === name);
+    return first !== -1 && categories.some((category, index) => index > first && category.name === name);
+}
+
 export function addTask(content, text, categoryName = FALLBACK_CATEGORY) {
     const doc = parseDocument(content);
+    if (hasAmbiguousCategory(doc.categories, categoryName)) {
+        return content;
+    }
     const categoryIndex = doc.categories.findIndex(category => category.name === categoryName);
     const target = doc.categories[categoryIndex];
     const lines = content.split('\n');
@@ -505,6 +513,9 @@ const _moveBlocker = category => {
 
 export function categoryMoveBlocker(content, name) {
     const doc = parseDocument(content);
+    if (hasAmbiguousCategory(doc.categories, name)) {
+        return 'ambiguous';
+    }
     const category = doc.categories.find(item => item.name === name);
     return category ? _moveBlocker(category) : 'unknown';
 }
@@ -517,6 +528,9 @@ export function firstCategoryMoveBlocker(content) {
 
 export function moveCategoryTo(content, name, toIndex) {
     const doc = parseDocument(content);
+    if (hasAmbiguousCategory(doc.categories, name)) {
+        return content;
+    }
     const fromIndex = doc.categories.findIndex(category => category.name === name);
     if (fromIndex === -1 || toIndex < 0 || toIndex >= doc.categories.length) {
         return content;
@@ -564,6 +578,9 @@ export function addCategory(content, name) {
 
 export function deleteCategory(content, name) {
     const doc = parseDocument(content);
+    if (hasAmbiguousCategory(doc.categories, name)) {
+        return content;
+    }
     const idx = doc.categories.findIndex(category => category.name === name);
     if (idx === -1 || doc.categories[idx].implicit) {
         return content;
@@ -578,6 +595,9 @@ export function renameCategory(content, oldName, newName) {
         return content;
     }
     const doc = parseDocument(content);
+    if (hasAmbiguousCategory(doc.categories, oldName)) {
+        return content;
+    }
     const category = doc.categories.find(item => item.name === oldName);
     if (!category || category.implicit) {
         return content;

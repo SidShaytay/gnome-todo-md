@@ -703,7 +703,7 @@ function testStaticChecks() {
         for (const line of src.split('\n')) {
             if (line.trimStart().startsWith('//'))
                 continue;
-            const call = line.match(/^\s+(?:get\s+|set\s+|static\s+)?([A-Za-z_$][\w$]*)\s*\(/);
+            const call = line.match(/^\s+(?:get\s+|set\s+|static\s+|async\s+)?([A-Za-z_$][\w$]*)\s*\(/);
             if (call && !['if', 'for', 'while', 'switch', 'catch', 'return', 'function']
                 .includes(call[1]))
                 names.add(call[1]);
@@ -886,8 +886,8 @@ function testStaticChecks() {
         /startTagEditing\([\s\S]*?this\._openDraft\(!!anotherTask\)/.test(taskActions),
         'one draft backs every entry point');
     record('static: a failed task write leaves the draft available',
-        /commitDraft\(updated, snapshot, \{whileRefreshing: true\}\);\s*if \(status !== 'saved'\) \{\s*return \{error:/.test(taskActions) &&
-        /still here\.'\};\s*\}\s*this\._draft = null;/.test(taskActions),
+        /commitDraft\(updated, snapshot, \{whileRefreshing: true\}\);[\s\S]{0,120}?if \(status !== 'saved'\) \{[\s\S]{0,240}?return \{error:/.test(taskActions) &&
+        /still here\.'\};\s*\}\s*if \(this\._draft === draft\) \{\s*this\._draft = null;/.test(taskActions),
         'the pending text is cleared only after a successful write');
 
     const uiLines = ui.split('\n');
@@ -932,7 +932,7 @@ function testStaticChecks() {
     record('static: category writes are guarded before changing settings',
         /commitDraft\(updated, base\)/.test(writeCategory)
         && [saveCategory, deleteCategory].every(body =>
-            body.includes('const error = this._write(base, updated);')
+            body.includes('const error = await this._write(base, updated);')
             && body.indexOf('this._setColors(') > body.indexOf('if (error)')),
         'file failure or a stale draft must not mutate category settings');
     record('static: category rename updates selection before settings',
@@ -1386,6 +1386,32 @@ function testCategoryNameHygiene() {
 // tab action menu. Destructive semantics are deliberate (approved Faz 7
 // decision A: heading + tasks + extras all go); the two-step confirmation
 // lives in the UI. Every rejection returns the content byte-identically.
+function testAmbiguousCategoryNames() {
+    const cases = [
+        ['repeated', '# T\n## A\n- [ ] first\n## B\nOther notes\n## A\n- [ ] second\n', 'A'],
+        ['trimmed', '# T\n## A\n- [ ] first\n## B\nOther notes\n## A  \n- [ ] second\n', 'A'],
+        ['implicit and explicit General',
+            '# T\n- [ ] before headings\n## B\nOther notes\n## General\n- [ ] later\n', 'General'],
+    ];
+    for (const [name, content, ambiguous] of cases) {
+        record(`category: ${name} duplicate blocks adding to an ambiguous section`,
+            Storage.addTask(content, 'new', ambiguous) === content, '');
+        record(`category: ${name} duplicate blocks deletion of an ambiguous section`,
+            Storage.deleteCategory(content, ambiguous) === content, '');
+        record(`category: ${name} duplicate blocks renaming an ambiguous section`,
+            Storage.renameCategory(content, ambiguous, 'Renamed') === content, '');
+        record(`category: ${name} duplicate blocks moving an ambiguous section`,
+            Storage.moveCategoryTo(content, ambiguous, 2) === content, '');
+    }
+
+    const original = '# T\n## A\n- [ ] one\n## B\n- [ ] two\n';
+    record('category: uniquely named sections still support adding, deleting, renaming and moving',
+        Storage.addTask(original, 'new', 'A') === '# T\n## A\n- [ ] one\n- [ ] new\n## B\n- [ ] two\n'
+        && Storage.deleteCategory(original, 'A') === '# T\n## B\n- [ ] two\n'
+        && Storage.renameCategory(original, 'A', 'Renamed') === '# T\n## Renamed\n- [ ] one\n## B\n- [ ] two\n'
+        && Storage.moveCategoryTo(original, 'A', 1) === '# T\n## B\n- [ ] two\n## A\n- [ ] one\n', '');
+}
+
 function testCategoryDeleteRename() {
     const BASE = '# TODO\n## A\n- [ ] a1\nnote\n- [x] a2\n## B\n- [ ] b1\n';
 
@@ -2327,6 +2353,7 @@ testParseDocument();
 testSerializeDocument();
 testCategoryNameHygiene();
 testCategoryDeleteRename();
+testAmbiguousCategoryNames();
 testPreambleFidelity();
 testPreambleBlanks();
 testAtomicWritePath();
@@ -2399,9 +2426,9 @@ function testFileSyncRace(done) {
             round++;
             put(p2, C0);
             const b = new TodoFile(() => p2);
-            b.load(snapshot => {
+            b.load(async snapshot => {
                 b.load(() => {});
-                const status = b.commitDraft(C1, snapshot, {whileRefreshing: true});
+                const status = await b.commitDraft(C1, snapshot, {whileRefreshing: true});
                 b.noteShown();
                 GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
                     if (status !== 'saved' || b.read().raw !== C1) {
@@ -2415,6 +2442,47 @@ function testFileSyncRace(done) {
         nextRound();
         return GLib.SOURCE_REMOVE;
     });
+}
+
+async function testStaleDraftFileIdentity() {
+    const dir = GLib.dir_make_tmp('todo-stale-draft-XXXXXX');
+    const path = `${dir}/todo.md`;
+    const file = Gio.File.new_for_path(path);
+    const todo = new TodoFile(() => path);
+    const load = () => new Promise(resolve => todo.load(resolve));
+    const original = '- [ ] old\n';
+    const external = '- [ ] new\n';
+    try {
+        Storage.writeTodo(path, original);
+        const deleted = await load();
+        file.delete(null);
+        const deletionResult = await todo.commitDraft('- [x] old\n', deleted);
+        record('draft: deleting a previously loaded file invalidates the draft',
+            deletionResult === 'conflict' && !file.query_exists(null), deletionResult);
+
+        Storage.writeTodo(path, original);
+        const edited = await load();
+        const originalEtag = file.load_contents(null)[2];
+        // A local Gio ETag is unchanged when the modification timestamp is restored.
+        const flags = Gio.FileQueryInfoFlags.NONE;
+        const times = file.query_info('time::modified,time::modified-usec,time::modified-nsec', flags, null);
+        Storage.writeTodo(path, external);
+        file.set_attributes_from_info(times, flags, null);
+        const editedEtag = file.load_contents(null)[2];
+        record('draft fixture: same-size edit preserves the local Gio ETag',
+            originalEtag === editedEtag, `${originalEtag} vs ${editedEtag}`);
+
+        // Reminder ID writes suppress onCommitted but must check the same snapshot.
+        const editResult = await todo.commitDraft('- [ ] old @notifyid(test)\n', edited, {notify: false});
+        record('draft: a same-ETag external edit is preserved during reminder ID writes',
+            editResult === 'conflict' && readTodoSync(path).raw === external,
+            `${editResult}: ${JSON.stringify(readTodoSync(path).raw)}`);
+    } finally {
+        todo.destroy();
+        if (file.query_exists(null))
+            file.delete(null);
+        file.get_parent().delete(null);
+    }
 }
 
 async function testFileSyncDraft() {
@@ -2431,30 +2499,30 @@ async function testFileSyncDraft() {
         const snapshot = todo.read();
         const inFlight = load();
         record('draft: a pending read blocks a draft save',
-            todo.commitDraft(draft, snapshot) === 'pending', '');
+            await todo.commitDraft(draft, snapshot) === 'pending', '');
         await inFlight;
 
         GLib.usleep(2000);
         Storage.writeTodo(path, external);
         record('draft: an external write before the monitor is protected by ETag',
-            todo.commitDraft(draft, snapshot) === 'conflict'
+            await todo.commitDraft(draft, snapshot) === 'conflict'
             && readTodoSync(path).raw === external, '');
 
         await load();
         record('draft: refreshed external content rejects an older draft',
-            todo.commitDraft(draft, snapshot) === 'conflict', '');
+            await todo.commitDraft(draft, snapshot) === 'conflict', '');
         const current = todo.read();
         GLib.usleep(2000);
         Storage.writeTodo(path, external);
         await load();
         record('draft: rereading identical content refreshes the ETag',
-            todo.commitDraft(draft, current) === 'saved'
+            await todo.commitDraft(draft, current) === 'saved'
             && readTodoSync(path).raw === draft, '');
 
         const loaded = todo.read();
         todo.load(() => {});
         record('draft: an opted-in save can replace an unchanged file while refreshing',
-            todo.commitDraft(original, loaded, {whileRefreshing: true}) === 'saved' &&
+            await todo.commitDraft(original, loaded, {whileRefreshing: true}) === 'saved' &&
             !todo.pending && readTodoSync(path).raw === original, '');
 
         const sameContent = todo.read();
@@ -2462,7 +2530,7 @@ async function testFileSyncDraft() {
         Storage.writeTodo(path, external);
         const refreshingExternal = load();
         record('draft: an opted-in save still checks the ETag while refreshing',
-            todo.commitDraft(draft, sameContent, {whileRefreshing: true}) === 'conflict' &&
+            await todo.commitDraft(draft, sameContent, {whileRefreshing: true}) === 'conflict' &&
             readTodoSync(path).raw === external, '');
         await refreshingExternal;
 
@@ -2470,20 +2538,36 @@ async function testFileSyncDraft() {
         todo.clear();
         await load();
         record('draft: a reset invalidates an older draft even for identical content',
-            todo.commitDraft(original, beforeReset) === 'conflict', '');
+            await todo.commitDraft(original, beforeReset) === 'conflict', '');
 
         Gio.File.new_for_path(path).delete(null);
         await load();
         const missing = todo.read();
         Storage.writeTodo(path, external);
         record('draft: a new file that appeared after an absent read is preserved',
-            todo.commitDraft(draft, missing) === 'conflict'
+            await todo.commitDraft(draft, missing) === 'conflict'
             && readTodoSync(path).raw === external, '');
         Gio.File.new_for_path(path).delete(null);
         await load();
         record('draft: a still-missing file can receive its first task',
-            todo.commitDraft(draft, todo.read()) === 'saved'
+            await todo.commitDraft(draft, todo.read()) === 'saved'
             && readTodoSync(path).raw === draft, '');
+
+        const simultaneous = todo.read();
+        const [firstCommit, secondCommit] = await Promise.all([
+            todo.commitDraft(original, simultaneous),
+            todo.commitDraft(external, simultaneous),
+        ]);
+        record('draft: only one concurrent edit against the same snapshot can save',
+            [firstCommit, secondCommit].filter(status => status === 'saved').length === 1 &&
+            [firstCommit, secondCommit].filter(status => status === 'conflict').length === 1 &&
+            readTodoSync(path).raw === (firstCommit === 'saved' ? original : external), '');
+        const canceled = todo.commitDraft(draft, todo.read());
+        todo.clear();
+        record('draft: resetting the file cancels validation before writing',
+            await canceled === 'conflict' && readTodoSync(path).raw !== draft, '');
+        await load();
+        await todo.commitDraft(draft, todo.read());
 
         todo.noteShown();
         let repeatedContent = false;
@@ -2503,13 +2587,28 @@ async function testFileSyncDraft() {
         record('fileSync: rendering during a read does not re-emit identical content',
             !repeatedContent && todo.read().raw === draft, '');
 
+        let notifiedAfterRetry = false;
+        todo.load(() => {}, {forceNotify: true});
+        todo.load(() => { notifiedAfterRetry = true; });
+        await new Promise(resolve => {
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
+                if (todo.pending) {
+                    return GLib.SOURCE_CONTINUE;
+                }
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        record('fileSync: a superseding read still notifies after a same-content conflict',
+            notifiedAfterRetry && todo.read().raw === draft, '');
+
         const file = Gio.File.new_for_path(path);
         for (const byte of [255, 0]) {
             const bytes = new Uint8Array([45, 32, 91, 32, 93, 32, byte, 10]);
             file.replace_contents(bytes, null, false, Gio.FileCreateFlags.NONE, null);
             const invalid = await load();
             record('fileSync: unsafe input blocks writes and preserves byte ' + byte,
-                !invalid.ok && !invalid.missing && todo.commitDraft(original, invalid) === 'failed' &&
+                !invalid.ok && !invalid.missing && await todo.commitDraft(original, invalid) === 'failed' &&
                 file.load_contents(null)[1].join() === bytes.join(), '');
             Storage.writeTodo(path, draft);
             await load();
@@ -2578,7 +2677,7 @@ const fsyncWatchdog = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 10, () => 
     return GLib.SOURCE_REMOVE;
 });
 testFileSyncRace(() => {
-    testFileSyncDraft().then(testFileSyncCancel).catch(error => {
+    testFileSyncDraft().then(testStaleDraftFileIdentity).then(testFileSyncCancel).catch(error => {
         record('fileSync: async tests complete', false, String(error));
     }).finally(() => {
         fsyncDone = true;

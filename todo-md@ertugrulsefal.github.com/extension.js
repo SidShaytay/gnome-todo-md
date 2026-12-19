@@ -270,7 +270,7 @@ export default class TodoExtension extends Extension {
         this._settings = null;
     }
 
-    _loadTodo({rewatch = false} = {}) {
+    _loadTodo({rewatch = false, forceNotify = false} = {}) {
         if (rewatch) {
             this._file.watch(() => this._loadTodo());
         }
@@ -280,17 +280,24 @@ export default class TodoExtension extends Extension {
             }
             this._refreshNotifications(snapshot, path);
             this._menu.refreshTodoMenu();
-        });
+        }, {forceNotify});
     }
 
     _refreshNotifications(snapshot, path) {
-        this._notifications.refresh(snapshot, path, raw => {
-            const result = this._file.commitDraft(raw, snapshot, {notify: false});
-            if (result === 'conflict') {
-                this._loadTodo();
+        const file = this._file;
+        this._notifications.refresh(snapshot, path, async (raw, write) => {
+            const result = await file.commitDraft(raw, snapshot, {notify: false, write});
+            if (this._file === file && result === 'saved') {
+                const row = this._dnd.findTaskRow(global.stage.get_key_focus());
+                if (row && !this._management.actor) {
+                    this._focusIndex = row._todoIndex;
+                }
+                this._menu.refreshTodoMenu();
+            } else if (this._file === file && (result === 'conflict' || result === 'pending')) {
+                this._loadTodo({forceNotify: true});
             }
             return result;
-        });
+        }).catch(logError);
     }
 
 }

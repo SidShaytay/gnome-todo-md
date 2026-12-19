@@ -32,7 +32,7 @@ function inScrollView(actor, scrollView) {
 }
 
 async function settleFile(ext) {
-    await until(() => !ext._file.pending && ext._file.read().raw === read(),
+    await until(() => !ext._file.pending && !ext._file.saving && ext._file.read().raw === read(),
         'The isolated file did not settle');
 }
 
@@ -129,6 +129,8 @@ async function testNavigation() {
             `Completion wrote the wrong task for ${title}`);
     }
     click(taskRow(content, 'Third progress task'), 'Add star');
+    await until(() => sectionText(read(), 'Progress').includes('Third progress task @starred(1)'),
+        'The inline star did not finish saving');
     await settleFile(ext);
     assert(sectionText(read(), 'Progress').includes('Third progress task @starred(1)') &&
         control(taskRow(content, 'Third progress task'), 'Remove star')?.mapped,
@@ -201,10 +203,12 @@ async function testNavigation() {
     ext._dnd.onCategoryDragBegin('Outside', 2);
     try {
         ext._dnd.onCategoryDragMotion({x: dropX, y: dropY});
-        assert(ext._dnd.onCategoryDrop(), 'The vertical category drop did not commit');
+        assert(ext._dnd.onCategoryDrop(), 'The vertical category drop was not accepted');
     } finally {
         ext._dnd.onDragEnd();
     }
+    await until(() => read().indexOf('## Outside\n') < read().indexOf('## Home\n'),
+        'The accepted drop did not finish saving');
     await settleFile(ext);
     assert(read().indexOf('## Work\n') < read().indexOf('## Outside\n') &&
         read().indexOf('## Outside\n') < read().indexOf('## Home\n'),
@@ -218,8 +222,10 @@ async function testNavigation() {
         ext._dnd.onCategoryDragMotion({x: dropX, y: dropY});
         assert(ext._dragging.toIndex === 1, 'The competing drop was not a valid move');
         write(competing);
-        assert(!ext._dnd.onCategoryDrop() && read() === competing,
-            'A category drop overwrote an external edit');
+        assert(ext._dnd.onCategoryDrop(), 'The drop should be accepted for validation');
+        await until(() => ext._menu._notice.text.includes('file changed'),
+            'The queued drop did not report the external edit');
+        assert(read() === competing, 'A category drop overwrote an external edit');
     } finally {
         ext._dnd.onDragEnd();
     }

@@ -5,6 +5,8 @@ import {formColumn, formField} from './panelForm.js';
 import {renameSavedViewCategory} from './savedViews.js';
 import * as Storage from './storage.js';
 
+const AMBIGUOUS_CATEGORY = 'Rename the duplicate headings in the Markdown file before editing this category.';
+
 export class CategoryPanel {
     constructor(ext) {
         this._ext = ext;
@@ -18,6 +20,11 @@ export class CategoryPanel {
             return;
         }
         const categories = Storage.parseDocument(base.raw).categories;
+        if (!creating && Storage.hasAmbiguousCategory(categories, categoryName)) {
+            ext._menu.refreshTodoMenu();
+            ext._menu.showNotice(AMBIGUOUS_CATEGORY);
+            return;
+        }
         const category = categories.find(({name}) => name === categoryName);
         if (!creating && !category) {
             return;
@@ -86,7 +93,7 @@ export class CategoryPanel {
             GLib.Variant.new('a{ss}', next));
     }
 
-    _save(base, categoryName, name, color, oldColor) {
+    async _save(base, categoryName, name, color, oldColor) {
         const creating = categoryName === null;
         const renamed = !creating && name !== categoryName;
         if (!Storage.isUsableCategoryName(name)) {
@@ -97,18 +104,24 @@ export class CategoryPanel {
         if ((creating || renamed) && updated === base.raw) {
             return {error: 'That category name is unavailable.'};
         }
-        const colors = this._colors();
-        if (!creating && Storage.categoryColorHex(categoryName, colors) !== oldColor) {
+        const colorsBeforeSave = this._colors();
+        if (!creating && Storage.categoryColorHex(categoryName, colorsBeforeSave) !== oldColor) {
             return {error: 'The category color changed. Reopen the editor and try again.'};
         }
-        const error = this._write(base, updated);
+        const error = await this._write(base, updated);
         if (error) {
             return {error};
         }
 
+        const colors = this._colors();
+        const latestColor = creating ? oldColor : Storage.categoryColorHex(categoryName, colors);
+        if (!creating && !renamed && latestColor !== oldColor) {
+            return {error: 'The category color changed. Reopen the editor and try again.'};
+        }
+        const savedColor = latestColor === oldColor ? color : latestColor;
         let next = renamed ? Storage.removeCategoryColor(colors, categoryName) : colors;
-        next = color === null ? Storage.removeCategoryColor(next, name)
-            : Storage.setCategoryColor(next, name, color);
+        next = savedColor === null ? Storage.removeCategoryColor(next, name)
+            : Storage.setCategoryColor(next, name, savedColor);
         this._ext._activeCategory = name;
         this._ext._activeViewId = null;
         this._setColors(colors, next);
@@ -118,12 +131,12 @@ export class CategoryPanel {
         return {returnTo: {category: name, filter: null, focus: creating ? 'selection' : 'category-action'}};
     }
 
-    _delete(base, name) {
+    async _delete(base, name) {
         const updated = Storage.deleteCategory(base.raw, name);
         if (updated === base.raw) {
             return {error: 'This category cannot be deleted.'};
         }
-        const error = this._write(base, updated);
+        const error = await this._write(base, updated);
         if (error) {
             return {error};
         }
@@ -132,8 +145,15 @@ export class CategoryPanel {
         return {returnTo: {category: null, filter: null, focus: 'selection'}};
     }
 
-    _write(base, updated) {
-        const result = this._ext._file.commitDraft(updated, base);
+    async _write(base, updated) {
+        const file = this._ext._file;
+        const result = await file.commitDraft(updated, base);
+        if (this._ext._file !== file) {
+            return 'The todo file is no longer open.';
+        }
+        if (result === 'conflict') {
+            this._ext._loadTodo();
+        }
         if (result === 'saved') {
             return null;
         }

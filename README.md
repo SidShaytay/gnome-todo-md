@@ -239,11 +239,17 @@ subprocesses and no clipboard use. Writes are atomic (`Gio.File.replace_contents
 temp file + rename), and the `Gio.FileMonitor` on the file recognises the
 extension's own writes so they do not trigger a second rebuild.
 
-The panel checks the displayed document and the file's ETag before saving
-changes, including category moves. If another edit wins, check the refreshed
-list before retrying. A conflicting task draft stays open so you can recover
-your text. Invalid UTF-8 or embedded NUL bytes block editing until the file
-is repaired.
+Before saving, the panel re-reads the file and checks that its contents and
+existence still match the displayed document. It passes the latest ETag to the
+atomic replacement. A writer that changes the file during the replacement
+window while preserving its ETag can still race this check. If an external edit
+is detected, check the refreshed list before retrying. A conflicting task draft
+stays recoverable. Invalid UTF-8 or embedded NUL bytes block editing until the
+file is repaired.
+
+If headings share a category name, rename them in the Markdown file before
+adding tasks to, renaming, deleting, or reordering that category. Existing tasks
+can still be edited individually.
 
 Like most panel extensions, Todo MD builds on GNOME Shell's internal JavaScript
 modules (panel menu, popup menu, drag-and-drop) and on St/Clutter. These APIs may
