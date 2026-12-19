@@ -32,11 +32,38 @@ def legacy_click_site(source):
     return i + 1
 
 
+def explicit_clipboard_sites(package):
+    metadata = json.loads(package.read('metadata.json'))
+    if ('clipboard text only when you explicitly choose Copy task as Markdown or Paste Markdown below'
+            not in metadata['description']):
+        return set()
+    actions = package.read('taskActions.js').decode().splitlines()
+    calls = {
+        'St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, markdown);',
+        'St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clipboard, markdown) => {',
+    }
+    sites = {i: line.strip() for i, line in enumerate(actions, 1) if 'St.Clipboard' in line}
+    if len(sites) != len(calls) or set(sites.values()) != calls:
+        return set()
+    rows = package.read('rowFactory.js').decode()
+    wiring = package.read('extension.js').decode()
+    for label, operation in [('Copy task as Markdown', 'copy'), ('Paste Markdown below', 'paste')]:
+        callback = f'_on{operation.title()}Markdown'
+        if (f"action('{label}', () => {{\n            close();\n            this.{callback}(task, snapshot);" not in rows
+                or rows.count(f'this.{callback}(') != 1
+                or f'=> this._tasks.{operation}Markdown(task, snapshot)' not in wiring):
+            return set()
+    return {(f'{package.filename}:taskActions.js', line) for line in sites}
+
+
 def reviewed(finding, package):
     rule = finding['rule_id']
     if rule == 'EGO-M-004':
         metadata = json.loads(package.read('metadata.json'))
         return metadata['shell-version'] == ['46', '47', '48', '49', '50', '51']
+    if rule == 'EGO-A-005':
+        sites = {(site['path'], site['line']) for site in finding['evidence']}
+        return len(finding['evidence']) == 2 and sites == explicit_clipboard_sites(package)
     if rule != 'EGO-C49-002' or len(finding['evidence']) != 1:
         return False
     site = finding['evidence'][0]
