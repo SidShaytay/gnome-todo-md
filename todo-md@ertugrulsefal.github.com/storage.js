@@ -472,31 +472,101 @@ export function addTask(content, text, categoryName = FALLBACK_CATEGORY) {
     return lines.join('\n') + '\n';
 }
 
+export function indentationColumns(prefix) {
+    let columns = 0;
+    for (const character of prefix) {
+        columns += character === '\t' ? 4 - (columns % 4) : 1;
+    }
+    return columns;
+}
+
+function taskBlocks(content) {
+    const doc = parseDocument(content);
+    const categories = new Map();
+    for (const category of doc.categories) {
+        for (const {index} of categoryTasks(category)) {
+            categories.set(index, category);
+        }
+    }
+
+    const blocks = [];
+    const ancestors = [];
+    for (const [index, line] of content.split('\n').entries()) {
+        if (!line.trim()) {
+            continue;
+        }
+        const prefix = line.match(/^[ \t]*/)[0];
+        const indent = indentationColumns(prefix);
+        while (ancestors.length && ancestors.at(-1).contentColumn > indent) {
+            ancestors.pop();
+        }
+        for (const ancestor of ancestors) {
+            ancestor.end = index + 1;
+        }
+
+        const marker = line.slice(prefix.length).match(/^([-+*]|\d{1,9}[.)])([ \t]+)/);
+        if (marker) {
+            const markerEnd = indentationColumns(prefix + marker[1]);
+            const padding = indentationColumns(prefix + marker[0]) - markerEnd;
+            const block = {
+                index, end: index + 1,
+                parent: ancestors.at(-1)?.index ?? null,
+                category: categories.get(index),
+                contentColumn: markerEnd + (padding <= 4 ? padding : 1),
+            };
+            ancestors.push(block);
+            if (block.category) {
+                blocks.push(block);
+            }
+        }
+    }
+    return blocks;
+}
+
+export function taskReorderGroup(content, index) {
+    return siblingsOf(taskBlocks(content), index);
+}
+
+function siblingsOf(blocks, index) {
+    const source = blocks.find(block => block.index === index);
+    if (!source) {
+        return [];
+    }
+    return blocks.filter(block => block.category === source.category && block.parent === source.parent);
+}
+
 export function moveTaskTo(content, fromIndex, toIndex) {
     if (fromIndex === toIndex) {
         return content;
     }
-    const doc = parseDocument(content);
-    const sameCategory = doc.categories.some(category => {
-        const tasks = categoryTasks(category);
-        return tasks.some(task => task.index === fromIndex) && tasks.some(task => task.index === toIndex);
-    });
-    if (!sameCategory) {
+    const blocks = taskBlocks(content);
+    const siblings = siblingsOf(blocks, fromIndex);
+    const source = siblings.find(block => block.index === fromIndex);
+    const target = siblings.find(block => block.index === toIndex);
+    if (!source || !target) {
         return content;
     }
 
-    const lines = content.split('\n');
-    const last = lines.length - 1;
-    const [moving] = lines.splice(fromIndex, 1);
-    lines.splice(toIndex, 0, moving);
+    const original = content.split('\n').map((text, index) => ({text, index}));
+    const originalEnd = original.length - 1;
+    const length = source.end - source.index;
+    const moving = original.splice(source.index, length);
+    const insertion = fromIndex < toIndex ? target.end - length : target.index;
+    const lines = original.slice(0, insertion).concat(moving, original.slice(insertion));
 
-    // On a file without a final newline, transfer a trailing CR to the line that now needs the separator.
-    if (Math.max(fromIndex, toIndex) === last && lines[last].endsWith('\r')) {
-        const oldLast = fromIndex === last ? toIndex : last - 1;
-        lines[oldLast] += '\r';
-        lines[last] = lines[last].slice(0, -1);
+    // CR belongs to the separator. Swap it when an unterminated final line moves.
+    if (lines[originalEnd].index !== originalEnd && lines[originalEnd].text.endsWith('\r')) {
+        const previousEnd = lines.find(line => line.index === originalEnd);
+        previousEnd.text += '\r';
+        lines[originalEnd].text = lines[originalEnd].text.slice(0, -1);
     }
-    return lines.join('\n');
+    const proposed = lines.map(({text}) => text).join('\n');
+    const originalParents = new Map(blocks.map(({index, parent}) => [index, parent]));
+    const proposedBlocks = taskBlocks(proposed);
+    // Uneven but initially valid siblings can become parent and child after a swap.
+    const keptParents = proposedBlocks.length === blocks.length && proposedBlocks.every(({index, parent}) =>
+        originalParents.get(lines[index].index) === (parent === null ? null : lines[parent].index));
+    return keptParents ? proposed : content;
 }
 
 // Category Operations
