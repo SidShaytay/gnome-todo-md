@@ -43,7 +43,7 @@ export class DragDrop {
 
     onDragBegin(index, categoryName, snapshot) {
         this._ext._dragging = {kind: 'task', index, category: categoryName, snapshot,
-            siblings: Storage.taskReorderGroup(snapshot.raw, index)};
+            siblings: Storage.taskReorderGroup(snapshot.raw, index), targets: new Map()};
         DND.addDragMonitor(this._ext._dragMonitor);
         this.raiseDragActors();
     }
@@ -130,7 +130,11 @@ export class DragDrop {
         const row = this.findTaskRow(event.targetActor);
         const drag = this._ext._dragging;
         const target = drag.siblings.find(block => block.index === row?._todoIndex);
-        if (!target || target.index === drag.index) {
+        if (target && target.index !== drag.index && !drag.targets.has(target.index)) {
+            drag.targets.set(target.index,
+                Storage.moveTaskTo(drag.snapshot.raw, drag.index, target.index) !== drag.snapshot.raw);
+        }
+        if (!target || !drag.targets.get(target.index)) {
             this.hideDropLine();
             return DND.DragMotionResult.NO_DROP;
         }

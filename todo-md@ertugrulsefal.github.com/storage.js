@@ -504,13 +504,15 @@ function taskBlocks(content) {
             ancestor.end = index + 1;
         }
 
-        const marker = line.slice(prefix.length).match(/^(?:[-+*]|\d{1,9}[.)])[ \t]/);
+        const marker = line.slice(prefix.length).match(/^([-+*]|\d{1,9}[.)])([ \t]+)/);
         if (marker) {
+            const markerEnd = indentationColumns(prefix + marker[1]);
+            const padding = indentationColumns(prefix + marker[0]) - markerEnd;
             const block = {
                 index, end: index + 1,
                 parent: ancestors.at(-1)?.index ?? null,
                 category: categories.get(index),
-                contentColumn: indentationColumns(prefix + marker[0]),
+                contentColumn: markerEnd + (padding <= 4 ? padding : 1),
             };
             ancestors.push(block);
             if (block.category) {
@@ -522,7 +524,10 @@ function taskBlocks(content) {
 }
 
 export function taskReorderGroup(content, index) {
-    const blocks = taskBlocks(content);
+    return siblingsOf(taskBlocks(content), index);
+}
+
+function siblingsOf(blocks, index) {
     const source = blocks.find(block => block.index === index);
     if (!source) {
         return [];
@@ -534,7 +539,8 @@ export function moveTaskTo(content, fromIndex, toIndex) {
     if (fromIndex === toIndex) {
         return content;
     }
-    const siblings = taskReorderGroup(content, fromIndex);
+    const blocks = taskBlocks(content);
+    const siblings = siblingsOf(blocks, fromIndex);
     const source = siblings.find(block => block.index === fromIndex);
     const target = siblings.find(block => block.index === toIndex);
     if (!source || !target) {
@@ -554,7 +560,13 @@ export function moveTaskTo(content, fromIndex, toIndex) {
         previousEnd.text += '\r';
         lines[originalEnd].text = lines[originalEnd].text.slice(0, -1);
     }
-    return lines.map(({text}) => text).join('\n');
+    const proposed = lines.map(({text}) => text).join('\n');
+    const originalParents = new Map(blocks.map(({index, parent}) => [index, parent]));
+    const proposedBlocks = taskBlocks(proposed);
+    // Uneven but initially valid siblings can become parent and child after a swap.
+    const keptParents = proposedBlocks.length === blocks.length && proposedBlocks.every(({index, parent}) =>
+        originalParents.get(lines[index].index) === (parent === null ? null : lines[parent].index));
+    return keptParents ? proposed : content;
 }
 
 // Category Operations

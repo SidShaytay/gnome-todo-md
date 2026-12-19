@@ -1737,6 +1737,10 @@ function testMoveTaskSubtree() {
     record('moveTaskTo: moving the final subtree up preserves CRLF and unterminated EOF',
         Storage.moveTaskTo(crlf, 7, 2) === crlfSwapped, '');
 
+    const uneven = '## Work\n- [ ] Parent\n    - [ ] A\n  - [ ] B\n';
+    record('moveTaskTo: an uneven indent cannot silently change the parent of a sibling',
+        Storage.moveTaskTo(uneven, 2, 3) === uneven, '');
+
     const flat = '# T\n## Work\n- [ ] one\n- [ ] two\n- [ ] three\n';
     record('moveTaskTo: crossing flat siblings retains the existing drag direction',
         Storage.moveTaskTo(flat, 2, 4) === '# T\n## Work\n- [ ] two\n- [ ] three\n- [ ] one\n'
