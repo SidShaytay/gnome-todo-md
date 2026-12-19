@@ -1747,6 +1747,38 @@ function testMoveTaskSubtree() {
         && Storage.moveTaskTo(flat, 4, 2) === '# T\n## Work\n- [ ] three\n- [ ] one\n- [ ] two\n', '');
 }
 
+function testMoveTaskToCategory() {
+    const source = [
+        '# T', '## Work', '- [ ] Parent', '  - [ ] Selected @starred(1)',
+        '    - [x] Grandchild @due(2026-12-24)', '      Grandchild note',
+        '  - [ ] Left behind', '## Home', '- [ ] Existing',
+    ].join('\r\n');
+    const moved = [
+        '# T', '## Work', '- [ ] Parent', '  - [ ] Left behind', '## Home',
+        '- [ ] Existing', '- [ ] Selected @starred(1)',
+        '  - [x] Grandchild @due(2026-12-24)', '    Grandchild note',
+    ].join('\r\n');
+
+    record('moveTaskToCategory: moves a selected branch, rebases its root and preserves CRLF and EOF',
+        Storage.moveTaskToCategory(source, 3, 'Home') === moved, '');
+    record('moveTaskToCategory: missing or current destination leaves Markdown untouched',
+        Storage.moveTaskToCategory(source, 3, 'Missing') === source
+        && Storage.moveTaskToCategory(source, 3, 'Work') === source, '');
+
+    const tabs = '## A\n- [ ] Parent\n  -\t[ ] Child @notifyid(x)\n    - note\n## B\n';
+    const promoted = '## A\n- [ ] Parent\n## B\n- [ ] Child @notifyid(x)\n  - note\n';
+    const back = '## A\n- [ ] Parent\n- [ ] Child @notifyid(x)\n  - note\n## B\n';
+    const afterPromotion = Storage.moveTaskToCategory(tabs, 2, 'B');
+    record('moveTaskToCategory: rebasing a tab after a bullet keeps the following note attached',
+        afterPromotion === promoted && Storage.moveTaskToCategory(afterPromotion, 3, 'A') === back, '');
+
+    const duplicateDestination = source + '\r\n## Home  \r\n- [ ] Another home task';
+    record('moveTaskToCategory: ambiguous destination leaves Markdown untouched',
+        Storage.moveTaskToCategory(duplicateDestination, 3, 'Home') === duplicateDestination, '');
+    record('moveTaskToCategory: a heading cannot be moved as a task',
+        Storage.moveTaskToCategory(source, 1, 'Home') === source, '');
+}
+
 function testMoveTaskTo() {
     const FOUR = '# T\n## C\n- [ ] one\n- [ ] two\n- [ ] three\n- [ ] four\n';
 
@@ -2387,6 +2419,7 @@ testEditTask();
 testAddTask();
 testAddTaskCategorized();
 testMoveTaskTo();
+testMoveTaskToCategory();
 testMoveTaskSubtree();
 testMoveCategoryTo();
 testEmptyState();

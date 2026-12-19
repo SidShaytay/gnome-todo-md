@@ -72,7 +72,7 @@ export function capWidth(actor, menuWidth) {
 // Row builders: task rows, inline add/edit entries.
 // Callbacks are injected; this module keeps no extension state.
 export class RowFactory {
-    constructor({menuWidth, onToggle, onToggleStar, onEdit, onEditTag, onTaskActions, onDelete, onMove, onDragBegin,
+    constructor({menuWidth, onToggle, onToggleStar, onEdit, onEditTag, onTaskActions, onDelete, onMove, onMoveCategory, onDragBegin,
         onDragEnd, onDrop}) {
         this._menuWidth = menuWidth;
         this._onToggle = onToggle;
@@ -82,6 +82,7 @@ export class RowFactory {
         this._onTaskActions = onTaskActions;
         this._onDelete = onDelete;
         this._onMove = onMove;
+        this._onMoveCategory = onMoveCategory;
         this._onDragBegin = onDragBegin;
         this._onDragEnd = onDragEnd;
         this._onDrop = onDrop;
@@ -200,7 +201,7 @@ export class RowFactory {
         const content = formColumn('todo-task-popover-content');
         const choices = formColumn('todo-task-popover-choices');
         content.add_child(choices);
-        const action = (label, activate, summary = '') => {
+        const action = (label, activate, summary = '', group = choices) => {
             const row = new St.BoxLayout({x_expand: true, style_class: 'todo-form-choice-content'});
             const name = new St.Label({text: label, x_expand: true});
             name.clutter_text.set_ellipsize(Pango.EllipsizeMode.NONE);
@@ -216,7 +217,7 @@ export class RowFactory {
                 style_class: 'button todo-form-choice todo-task-action',
             });
             button.connect('clicked', activate);
-            choices.add_child(button);
+            group.add_child(button);
             return button;
         };
         const edit = action('Edit Task', () => {
@@ -239,6 +240,28 @@ export class RowFactory {
             }, detail ?? '');
         }
         addSeparator();
+        const destinations = Storage.taskMoveCategories(snapshot.raw, task.index);
+        if (destinations.length > 0) {
+            const destinationMenu = formColumn('todo-task-popover-choices');
+            destinationMenu.hide();
+            content.add_child(destinationMenu);
+            const back = action('Back to task actions', () => {
+                destinationMenu.hide();
+                choices.show();
+                move.grab_key_focus();
+            }, '', destinationMenu);
+            for (const destination of destinations) {
+                action(destination ? `Move to “${destination}”` : 'Move to unnamed category', () => {
+                    close();
+                    this._onMoveCategory(task, snapshot, destination);
+                }, '', destinationMenu);
+            }
+            const move = action('Move to category', () => {
+                choices.hide();
+                destinationMenu.show();
+                back.grab_key_focus();
+            });
+        }
 
         const confirmation = formColumn();
         confirmation.hide();

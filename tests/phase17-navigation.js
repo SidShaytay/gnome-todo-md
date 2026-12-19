@@ -322,6 +322,23 @@ async function testNavigation() {
     }
     await until(() => read() === nested && taskRow(content, 'Parent one').has_key_focus(),
         'Alt+Up did not restore the subtree and return focus to the parent');
+    const destinationFixture = nested + '## Destination\n- [ ] Existing destination task\n';
+    write(destinationFixture);
+    await settleFile(ext);
+    const movedChild = taskRow(content, 'Child one');
+    click(movedChild, 'Task actions');
+    click(root, 'Move to category');
+    assert(control(root, 'Move to “Destination”').mapped, 'A unique destination was not offered');
+    click(root, 'Back to task actions');
+    assert(control(root, 'Move to category').has_key_focus(), 'The move menu lost its focus on Back');
+    click(root, 'Move to category');
+    click(root, 'Move to “Destination”');
+    const movedFile = destinationFixture.replace('  - [ ] Child one @starred(1)\n    Nested note\n', '') +
+        '- [ ] Child one @starred(1)\n  Nested note\n';
+    await until(() => read() === movedFile, 'The move did not preserve the child, note and priority');
+    await settleFile(ext);
+    select('Category: Destination');
+    assert(taskRow(content, 'Child one').mapped, 'The relocated task is missing from its destination');
     console.log('Phase 17 navigation: keyboard scrolling, ordering and minimum width passed');
 }
 
