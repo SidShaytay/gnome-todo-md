@@ -168,7 +168,7 @@ async function testEditors(ext, keyboard) {
     entry(editor, 'Due time (optional) minute').set_text('59');
     assert(read() === beforeDueEdit, 'Editing duplicate dates saved before confirmation');
     button(editor, 'Save changes').emit('clicked', 1);
-    assert(read() === beforeDueEdit.replace('@due(2090-12-01) @due(x)', '@due(2090-12-02 at 23:59)'),
+    await until(() => read() === beforeDueEdit.replace('@due(2090-12-01) @due(x)', '@due(2090-12-02 at 23:59)'),
         'Explicit duplicate repair altered unrelated content');
 
     const fixture = '# Tasks\n## Test\n' +
@@ -177,8 +177,10 @@ async function testEditors(ext, keyboard) {
         '- [ ] Repeater @due(2000-01-31 at 10:00) ' +
         '@repeat(every=1mo,by=due,anchor=2000-01-31) @else(keep)\n' +
         '- [ ] Starred @starred(1)\n';
+    ext._file.unwatch();
     write(fixture);
-    await until(() => row(ext, 2) && labels(row(ext, 2)).includes('Reminders'),
+    ext._loadTodo();
+    await until(() => row(ext, 2) && labels(row(ext, 2)).includes('Reminders') && reminderIds(read()).length === 1,
         'The monitor did not rebuild the list after replacing the fixture');
     const reminderDraft = read();
     const [identity] = reminderIds(reminderDraft);
@@ -186,6 +188,8 @@ async function testEditors(ext, keyboard) {
         'Assigning the reminder identity changed authored Markdown');
     button(row(ext, 2), /^Edit reminder/).emit('clicked', 1);
     editor = ext._management.actor;
+    assert(editor, 'Reminder ID migration left the panel rows stale without a file monitor');
+    ext._loadTodo({rewatch: true});
     const entries = actors(editor).filter(actor => actor instanceof St.Entry &&
         actor.accessible_name === 'Before due');
     assert(entries.length === 2, 'The two notification rules did not get separate controls');
@@ -197,7 +201,7 @@ async function testEditors(ext, keyboard) {
         'One reminder accepted invalid text as an amount');
     entries[1].set_text('6');
     button(editor, 'Save changes').emit('clicked', 1);
-    assert(read() === reminderDraft.replace('offset=5h', 'offset=6h'),
+    await until(() => read() === reminderDraft.replace('offset=5h', 'offset=6h'),
         'Editing one notification rule altered other rules or tags');
     button(row(ext, 2), /^Edit due date:/).emit('clicked', 1);
     editor = ext._management.actor;
@@ -229,7 +233,7 @@ async function testEditors(ext, keyboard) {
     await press(keyboard, Clutter.KEY_Return);
     assert(read().split('\n')[4] === '- [ ] Starred', 'The star control did not clear the tag');
     button(row(ext, 4), 'Add star').emit('clicked', 1);
-    assert(read().split('\n')[4] === '- [ ] Starred @starred(1)', 'The star control did not add the tag');
+    await until(() => read().split('\n')[4] === '- [ ] Starred @starred(1)', 'The star control did not add the tag');
     check('recurring completion and the file-backed star control');
 
     write('- [ ] Only task');
@@ -250,12 +254,12 @@ async function testEditors(ext, keyboard) {
     button(editor, 'Set start date to today').emit('clicked', 1);
     assert(read() === '- [ ] Only task', 'Staging a repeat and companion date committed the draft early');
     button(editor, 'Save changes').emit('clicked', 1);
-    assert(/^- \[ \] Only task @start\((\d{4}-\d{2}-\d{2})\) @repeat\(every=3d,by=start,anchor=\1\)$/.test(read()),
+    await until(() => /^- \[ \] Only task @start\((\d{4}-\d{2}-\d{2})\) @repeat\(every=3d,by=start,anchor=\1\)$/.test(read()),
         'The repeat rule and companion start date were not saved together');
     button(row(ext, 0), 'Task actions').emit('clicked', 1);
     button(ext._indicator.menu.box, 'Delete Task').emit('clicked', 1);
     button(ext._indicator.menu.box, 'Confirm delete task').emit('clicked', 1);
-    assert(read() === '\n', 'Deleting the last future task failed');
+    await until(() => read() === '\n', 'Deleting the last future task failed');
     check('repeat setup with a companion start date and deletion without a final newline');
 }
 
@@ -296,12 +300,15 @@ async function testNotifications(ext, manager) {
         }
         const oldFile = ext._file;
         const oldScheduler = ext._notifications;
+        const interruptedSave = oldFile.commitDraft(renamed + '- [ ] Interrupted save\n', oldFile.read());
         ext._loadTodo();
         const pending = oldFile._readCancellable;
         assert(pending && oldFile.pending, 'No pending read was staged for shutdown');
         assert(manager.disableExtension(UUID), 'The isolated extension failed to disable');
         await until(() => !ext._indicator, 'The isolated extension failed to tear down');
         assert(!ext._management?.actor, 'Disable left a task editor open');
+        assert(await interruptedSave === 'conflict' && read() === renamed,
+            'Disabling the extension allowed a pending save to write');
         assert(!ext._captureSignal && !ext._openSignal, 'Disable retained a panel signal');
         assert(pending.is_cancelled() && !oldFile.pending && !oldFile._monitor,
             'Disable left a read or file monitor active');

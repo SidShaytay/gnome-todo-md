@@ -9,6 +9,7 @@ export class TaskActions {
     constructor(ext) {
         this._ext = ext;
         this._draft = null;
+        this._saving = false;
     }
 
     get hasDraft() {
@@ -16,12 +17,16 @@ export class TaskActions {
     }
 
     pauseDraft() {
-        if (this._draft && !draftIsDirty(this._draft)) {
+        if (!this._saving && this._draft && !draftIsDirty(this._draft)) {
             this._draft = null;
         }
     }
 
     openAdd(category, snapshot, fromStatus = false) {
+        if (this._saving) {
+            this._ext._menu.showNotice('Wait for the current task save to finish.');
+            return;
+        }
         if (!this._ext._management.actor && (snapshot.ok || snapshot.missing || this._draft)) {
             if (!this._draft && category === null) {
                 const sections = Storage.renderSections(Storage.parseDocument(snapshot.raw));
@@ -39,6 +44,10 @@ export class TaskActions {
     }
 
     startTagEditing(task, snapshot, key, fromMenu = false) {
+        if (this._saving) {
+            this._ext._menu.showNotice('Wait for the current task save to finish.');
+            return;
+        }
         const current = this._ext._file.read();
         if (this._ext._management.actor || !current.ok ||
             current.raw !== snapshot.raw || current.epoch !== snapshot.epoch) {
@@ -59,8 +68,9 @@ export class TaskActions {
     _openDraft(anotherTask, fromStatus = false) {
         const draft = this._draft;
         const current = this._ext._file.read();
-        const categories = Storage.renderSections(Storage.parseDocument(draft.snapshot.raw))
-            .map(({name}) => name);
+        const doc = Storage.parseDocument(draft.snapshot.raw);
+        const categories = Storage.renderSections(doc).map(({name}) => name)
+            .filter(name => !Storage.hasAmbiguousCategory(doc.categories, name));
         const origin = draft.task ? {task: draft.task, key: draft.focusKey} : {add: true, fromStatus};
         const editor = makeTaskEditor(draft, categories, anotherTask
             ? 'Finish or discard this draft before opening another task.'
@@ -86,7 +96,10 @@ export class TaskActions {
     _saveDraft(draft, categories, origin) {
         const {task, snapshot, category} = draft;
         if (!task && !categories.includes(category)) {
-            return {error: 'Choose where to add the task.', field: 'category'};
+            const ambiguous = Storage.hasAmbiguousCategory(Storage.parseDocument(snapshot.raw).categories, category);
+            return {error: ambiguous || categories.length === 0
+                ? 'Choose a uniquely named category or rename duplicate headings in the Markdown file.'
+                : 'Choose where to add the task.', field: 'category'};
         }
         const result = taskDraftText(draft);
         if (result.error) {
@@ -95,15 +108,36 @@ export class TaskActions {
         const updated = task
             ? Storage.replaceTaskText(snapshot.raw, task.index, task.raw, result.raw)
             : Storage.addTask(snapshot.raw, result.raw, category);
-        const status = this._ext._file.commitDraft(updated, snapshot, {whileRefreshing: true});
+        return this._commitTaskDraft(updated, draft, origin);
+    }
+
+    async _commitTaskDraft(updated, draft, origin) {
+        const {task, snapshot} = draft;
+        const file = this._ext._file;
+        this._saving = true;
+        let status;
+        try {
+            status = await file.commitDraft(updated, snapshot, {whileRefreshing: true});
+        } finally {
+            this._saving = false;
+        }
         if (status !== 'saved') {
+            if (status === 'conflict' && this._ext._file === file) {
+                this._ext._loadTodo();
+            }
             return {error: {
                 conflict: SNAPSHOT_ERROR,
                 pending: 'The todo file is loading. Try saving again.',
             }[status] ?? 'Could not save the todo file. Your draft is still here.'};
         }
-        this._draft = null;
-        const saved = task && Storage.splitLines(this._ext._file.read().raw).tasks
+        if (this._draft === draft) {
+            this._draft = null;
+        }
+        if (this._ext._file === file && !this._ext._management.actor) {
+            this._ext._menu.showNotice('');
+            this._ext._menu.refreshTodoMenu();
+        }
+        const saved = task && Storage.splitLines(file.read().raw).tasks
             .find(item => item.index === task.index);
         return {returnTo: {focus: saved
             ? {task: {index: task.index, raw: saved.text}, key: origin.key}
@@ -130,8 +164,16 @@ export class TaskActions {
         this._apply(Storage.deleteTask(snapshot.raw, index) || '\n', snapshot, index, true);
     }
 
-    _apply(updated, snapshot, index, removed = false) {
-        const status = this._ext._file.commitDraft(updated, snapshot, {whileRefreshing: true});
+    async _apply(updated, snapshot, index, removed = false) {
+        const file = this._ext._file;
+        if (file.saving) {
+            this._ext._menu.showNotice('Still saving changes. Try again in a moment.');
+            return;
+        }
+        const status = await file.commitDraft(updated, snapshot, {whileRefreshing: true});
+        if (this._ext._file !== file) {
+            return;
+        }
         const menu = this._ext._menu;
         if (status === 'saved') {
             menu.showNotice('');

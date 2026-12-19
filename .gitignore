@@ -1,7 +1,4 @@
 .goose/
-# Local agent instructions (internal workflow references; not for the public repo).
-AGENTS.md
-
 # Local project state (working docs; public docs live in README/CHANGELOG/docs/).
 docs/roadmap.md
 docs/lessons.md

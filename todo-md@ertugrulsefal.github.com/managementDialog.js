@@ -100,7 +100,30 @@ export class ManagementDialog {
             }
             error.hide();
         });
-        const saveAction = () => apply(save());
+        const perform = async action => {
+            if (this._saving) {
+                return;
+            }
+            this._saving = true;
+            try {
+                const outcome = action();
+                const result = outcome instanceof Promise ? await outcome : outcome;
+                if (this.actor === actor) {
+                    apply(result);
+                }
+            } catch (failure) {
+                logError(failure, 'Todo MD could not save');
+                if (this.actor === actor) {
+                    apply({error: 'Could not save the todo file. Your draft is still here.'});
+                }
+            } finally {
+                if (this.actor === actor) {
+                    this._saving = false;
+                }
+            }
+        };
+        actor.connect('captured-event', () => this._saving ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE);
+        const saveAction = () => perform(save);
         const showEditor = () => {
             const cancel = () => {
                 if (taskDraft && isDirty()) {
@@ -133,7 +156,7 @@ export class ManagementDialog {
             let deleteButton = null;
             if (remove) {
                 deleteButton = addButton('Delete', () => showConfirmation('Confirm deletion',
-                    prompt, 'Cancel', 'Delete', () => apply(remove()), restoreDeleteFocus));
+                    prompt, 'Cancel', 'Delete', () => perform(remove), restoreDeleteFocus));
                 deleteButton.add_style_class_name('todo-action-danger');
             }
             if (save) {
@@ -216,10 +239,15 @@ export class ManagementDialog {
     }
 
     escape() {
-        this._escape();
+        if (!this._saving) {
+            this._escape();
+        }
     }
 
     requestChange(proceed, {navigation = false} = {}) {
+        if (this._saving) {
+            return;
+        }
         if (this.actor && this._taskDraft && navigation) {
             this._taskDraft.pause();
         } else if (this.actor && this._isDirty()) {
@@ -277,6 +305,7 @@ export class ManagementDialog {
     }
 
     destroy() {
+        this._saving = false;
         if (this._discardFocusIdleId) {
             GLib.Source.remove(this._discardFocusIdleId);
             this._discardFocusIdleId = 0;

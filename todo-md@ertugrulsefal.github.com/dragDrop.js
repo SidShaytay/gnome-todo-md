@@ -82,6 +82,10 @@ export class DragDrop {
     // Called by the Shell through acceptDrop; true finishes the drag. A task only
     // moves inside its own category, so another category's row returns false.
     onDrop(toIndex, toCategory) {
+        if (this._ext._file.saving) {
+            this._ext._menu.showNotice('Still saving changes. Try again in a moment.');
+            return false;
+        }
         if (this._ext._dragging?.kind === 'category') {
             return this.onCategoryDrop();
         }
@@ -90,11 +94,10 @@ export class DragDrop {
             return false;
         }
         const updated = Storage.moveTaskTo(drag.snapshot.raw, drag.index, toIndex);
-        if (updated === drag.snapshot.raw ||
-            this._ext._file.commitDraft(updated, drag.snapshot) !== 'saved') {
+        if (updated === drag.snapshot.raw) {
             return false;
         }
-        // The move shifts line indexes: an open editor would re-anchor to another task.
+        this._commitMove(updated, drag.snapshot);
         return true;
     }
 
@@ -107,8 +110,11 @@ export class DragDrop {
             return false;
         }
         const updated = Storage.moveCategoryTo(drag.snapshot.raw, drag.name, drag.toIndex);
-        return updated !== drag.snapshot.raw &&
-            this._ext._file.commitDraft(updated, drag.snapshot, {whileRefreshing: true}) === 'saved';
+        if (updated === drag.snapshot.raw) {
+            return false;
+        }
+        this._commitMove(updated, drag.snapshot);
+        return true;
     }
 
     // Shows the insertion line above or below the row under the pointer; NO_DROP
@@ -248,6 +254,9 @@ export class DragDrop {
 
     // The shared half of both refusal texts.
     blockerReason(reason) {
+        if (reason === 'ambiguous') {
+            return 'more than one section has that name. Rename the duplicate headings in the Markdown file.';
+        }
         return reason === 'implicit'
             ? 'it has no heading of its own.'
             : 'it holds content above the first heading.';
@@ -326,9 +335,10 @@ export class DragDrop {
 
     // Alt+↑ / Alt+↓: the adjacent task is the target, so one press is one step.
     // The moved row keeps the key focus (handed back as _focusIndex).
-    moveTask(index, categoryName, direction, snapshot) {
-        const section = Storage.renderSections(Storage.parseDocument(snapshot.raw))
-            .find(candidate => candidate.name === categoryName);
+    async moveTask(index, categoryName, direction, snapshot) {
+        const sections = Storage.renderSections(Storage.parseDocument(snapshot.raw));
+        const sectionIndex = sections.findIndex(candidate => candidate.tasks.some(task => task.index === index));
+        const section = sections[sectionIndex];
         const pos = section
             ? section.tasks.findIndex(task => task.index === index)
             : -1;
@@ -337,16 +347,42 @@ export class DragDrop {
             return;
         }
         const updated = Storage.moveTaskTo(snapshot.raw, index, section.tasks[other].index);
-        if (updated === snapshot.raw || this._ext._file.commitDraft(updated, snapshot) !== 'saved') {
+        if (updated === snapshot.raw || !await this._commitMove(updated, snapshot, false)) {
             return;
         }
         // Close interactions only once the move happens: without a refresh the menu
         // would show a row that is already gone.
         // moveTaskTo lands the task at `other` in the new document; remember its
         // line index for the focus hand-back.
-        const moved = Storage.renderSections(Storage.parseDocument(updated))
-            .find(candidate => candidate.name === categoryName);
+        const moved = Storage.renderSections(Storage.parseDocument(updated))[sectionIndex];
         this._ext._focusIndex = moved ? moved.tasks[other].index : -1;
         this._ext._menu.refreshTodoMenu();
+    }
+
+    async _commitMove(updated, snapshot, refresh = true) {
+        const file = this._ext._file;
+        if (file.saving) {
+            this._ext._menu.showNotice('Still saving changes. Try again in a moment.');
+            return false;
+        }
+        const result = await file.commitDraft(updated, snapshot, {whileRefreshing: true});
+        if (this._ext._file !== file) {
+            return false;
+        }
+        if (result === 'saved') {
+            this._ext._menu.showNotice('');
+            if (refresh) {
+                this._ext._menu.refreshTodoMenu();
+            }
+            return true;
+        }
+        if (result === 'conflict') {
+            this._ext._menu.showNotice('The file changed. Check the updated list and try again.');
+            this._ext._loadTodo();
+        } else {
+            this._ext._menu.showNotice(result === 'pending' ? 'Still loading tasks. Try again.'
+                : 'Could not move the item. Try again.');
+        }
+        return false;
     }
 }

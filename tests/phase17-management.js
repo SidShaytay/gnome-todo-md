@@ -55,7 +55,7 @@ async function checkEditingTarget(ext, dialog, name, heading) {
 }
 
 async function openDialog(ext, trigger) {
-    await until(() => !ext._file.pending && ext._file.read().raw === read(),
+    await until(() => !ext._file.pending && !ext._file.saving && ext._file.read().raw === read(),
         `The fixture was still loading before ${trigger}`);
     const sidebar = ext._sidebar;
     const categoryRows = [...sidebar.categoryButtons];
@@ -128,7 +128,7 @@ async function testManagement() {
     await until(() => Main.extensionManager.lookup(UUID)?.stateObj?._indicator,
         'The installed candidate did not enable');
     const ext = Main.extensionManager.lookup(UUID).stateObj;
-    await until(() => !ext._file.pending && ext._file.read().raw === read(),
+    await until(() => !ext._file.pending && !ext._file.saving && ext._file.read().raw === read(),
         'The installed candidate did not read the isolated fixture');
     const initialFile = read();
     await smoke();
@@ -255,16 +255,18 @@ async function testManagement() {
     focusedEntry(dialog, 'Category name').set_text('Stale Studio');
     const externalFile = renamedFile.replace('Follow up on the last entry', 'External edit');
     write(externalFile);
-    await until(() => !ext._file.pending && ext._file.read().raw === externalFile,
+    await until(() => !ext._file.pending && !ext._file.saving && ext._file.read().raw === externalFile,
         'Markdown change did not reach the open editor');
     activateFooter(dialog, 'Save');
+    await until(() => actors(dialog).some(actor => actor.mapped && /file changed/i.test(actor.text ?? '')),
+        'Validation did not report the stale category');
     assert(dialog.mapped && focusedEntry(dialog, 'Category name').get_text() === 'Stale Studio' &&
         actors(dialog).some(actor => actor.mapped && /file changed/i.test(actor.text ?? '')) && read() === externalFile,
     'Stale category save lost its draft or overwrote the external edit');
     activateFooter(dialog, 'Cancel');
     await expectReturned(ext, 'Actions for Studio');
     write(renamedFile);
-    await until(() => !ext._file.pending && ext._file.read().raw === renamedFile,
+    await until(() => !ext._file.pending && !ext._file.saving && ext._file.read().raw === renamedFile,
         'Restored fixture did not settle after the stale category test');
 
     click(rail, `Category: ${newCategory}`);
@@ -282,6 +284,17 @@ async function testManagement() {
         !control(rail, `Category: ${newCategory}`) && !Object.hasOwn(colors(ext), newCategory) &&
         exactFilter(ext, filterId)[2].includes(newCategory),
     'Deleting the category changed unrelated Markdown, left its colour, or silently widened a saved filter');
+    const repeated = afterDeletion + '\n## Studio  \n- [ ] Another section\n';
+    write(repeated);
+    await until(() => !ext._file.pending && ext._file.read().raw === repeated,
+        'The duplicate category fixture did not load');
+    click(rail, 'Category: Studio');
+    click(rail, 'Actions for Studio');
+    assert(!ext._management.actor && ext._menu._notice.text.includes('duplicate headings') && read() === repeated,
+        'An ambiguous category could open destructive actions');
+    write(afterDeletion);
+    await until(() => !ext._file.pending && ext._file.read().raw === afterDeletion,
+        'The unique category fixture did not reload');
     console.log('Phase 17 management: category colour draft, rename, references and delete confirmation passed');
 
     click(rail, `View: ${newFilter}`);
