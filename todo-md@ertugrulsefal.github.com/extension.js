@@ -138,6 +138,8 @@ export default class TodoExtension extends Extension {
             onTaskActions: (anchor, create) => this._menu.toggleTaskActions(anchor, create),
             onDelete: (index, snapshot) => this._tasks.deleteTask(index, snapshot),
             onMoveCategory: (task, snapshot, name) => this._tasks.moveToCategory(task, snapshot, name),
+            onCopyMarkdown: (task, snapshot) => this._tasks.copyMarkdown(task, snapshot),
+            onPasteMarkdown: (task, snapshot) => this._tasks.pasteMarkdown(task, snapshot),
             onMove: (index, categoryName, direction, snapshot) =>
                 this._dnd.moveTask(index, categoryName, direction, snapshot),
             onDragBegin: (index, categoryName, snapshot) =>

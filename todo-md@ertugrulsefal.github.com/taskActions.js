@@ -1,3 +1,5 @@
+import St from 'gi://St';
+
 import * as Storage from './storage.js';
 import {makeTaskEditor} from './taskEditor.js';
 import {makeDraft, draftIsDirty, taskDraftText} from './taskDraft.js';
@@ -158,6 +160,29 @@ export class TaskActions {
 
     toggleTaskStar(task, snapshot) {
         this._apply(Storage.toggleTaskStar(snapshot.raw, task.index, task.raw), snapshot, task.index);
+    }
+
+    copyMarkdown(task, snapshot) {
+        const markdown = Storage.copyTaskMarkdown(snapshot.raw, task.index);
+        if (markdown !== null) {
+            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, markdown);
+            this._ext._menu.showNotice('Task Markdown copied.');
+        }
+    }
+
+    pasteMarkdown(task, snapshot) {
+        const file = this._ext._file;
+        St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clipboard, markdown) => {
+            if (this._ext._file !== file || !this._ext._indicator?.menu.isOpen) {
+                return;
+            }
+            const updated = Storage.pasteTaskMarkdown(snapshot.raw, task.index, markdown);
+            if (updated === snapshot.raw) {
+                this._ext._menu.showNotice('Paste one Markdown checkbox and its nested items below this task.');
+                return;
+            }
+            this._apply(updated, snapshot, task.index);
+        });
     }
 
     moveToCategory(task, snapshot, name) {
