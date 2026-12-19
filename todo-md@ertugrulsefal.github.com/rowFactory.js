@@ -104,7 +104,7 @@ export class RowFactory {
         const categoryHint = inSavedView ? `Category: ${categoryName || 'Unnamed category'}` : '';
         const {lines, firstLine, buttons} = this.makeTagLines(row, details, task, snapshot, categoryHint);
         // Limit the visual indent so unusually deep lists still leave space for the task.
-        const columns = (task.indent ?? '').replaceAll('\t', '    ').length;
+        const columns = Storage.indentationColumns(task.indent ?? '');
         const offset = Math.min(columns, 8) * 7;
         const leadingEdge = lines.get_text_direction() === Clutter.TextDirection.RTL ? 'right' : 'left';
         lines.set_style(`padding-${leadingEdge}: ${offset}px;`);

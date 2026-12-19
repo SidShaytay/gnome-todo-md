@@ -292,6 +292,36 @@ async function testNavigation() {
     await press(keyboard, Clutter.KEY_space);
     assert(read() === beforeStart && future.has_key_focus() && ext._menu._notice.mapped &&
         ext._menu._notice.text.includes('2090-12-04'), 'Future task was changed or gave no feedback');
+    const nested = '# Tasks\n## Hierarchy\n- [ ] Parent one\n  - [ ] Child one @starred(1)\n' +
+        '    Nested note\n- [ ] Parent two\n  - [ ] Child two\n';
+    const swapped = '# Tasks\n## Hierarchy\n- [ ] Parent two\n  - [ ] Child two\n' +
+        '- [ ] Parent one\n  - [ ] Child one @starred(1)\n    Nested note\n';
+    write(nested);
+    await settleFile(ext);
+    select('Category: Hierarchy');
+    const parentOne = taskRow(content, 'Parent one');
+    const parentTwo = taskRow(content, 'Parent two');
+    const childOne = taskRow(content, 'Child one');
+    ext._dnd.onDragBegin(parentOne._todoIndex, 'Hierarchy', ext._file.read());
+    try {
+        assert(!ext._dnd.onDrop(childOne._todoIndex, 'Hierarchy'),
+            'A parent could be dropped onto its own child');
+        assert(ext._dnd.onDrop(parentTwo._todoIndex, 'Hierarchy'),
+            'The panel rejected a drop onto another parent');
+    } finally {
+        ext._dnd.onDragEnd();
+    }
+    await until(() => read() === swapped, 'Dropping the parent did not move its entire subtree');
+    await settleFile(ext);
+    taskRow(content, 'Parent one').grab_key_focus();
+    keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Alt_L, Clutter.KeyState.PRESSED);
+    try {
+        await press(keyboard, Clutter.KEY_Up);
+    } finally {
+        keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Alt_L, Clutter.KeyState.RELEASED);
+    }
+    await until(() => read() === nested && taskRow(content, 'Parent one').has_key_focus(),
+        'Alt+Up did not restore the subtree and return focus to the parent');
     console.log('Phase 17 navigation: keyboard scrolling, ordering and minimum width passed');
 }
 

@@ -42,7 +42,8 @@ export class DragDrop {
     }
 
     onDragBegin(index, categoryName, snapshot) {
-        this._ext._dragging = {kind: 'task', index, category: categoryName, snapshot};
+        this._ext._dragging = {kind: 'task', index, category: categoryName, snapshot,
+            siblings: Storage.taskReorderGroup(snapshot.raw, index)};
         DND.addDragMonitor(this._ext._dragMonitor);
         this.raiseDragActors();
     }
@@ -127,17 +128,19 @@ export class DragDrop {
             return DND.DragMotionResult.CONTINUE;
         }
         const row = this.findTaskRow(event.targetActor);
-        if (!row
-            || row._todoCategory !== this._ext._dragging.category
-            || row._todoIndex === this._ext._dragging.index) {
+        const drag = this._ext._dragging;
+        const target = drag.siblings.find(block => block.index === row?._todoIndex);
+        if (!target || target.index === drag.index) {
             this.hideDropLine();
             return DND.DragMotionResult.NO_DROP;
         }
-        const [x, y] = row.get_transformed_position();
-        const height = row.get_height();
-        const below = row._todoIndex > this._ext._dragging.index;
-        this._ext._dropLine.set_width(row.get_width());
-        this._ext._dropLine.set_position(x, below ? y + height : y);
+        const below = target.index > drag.index;
+        const rendered = this._ext._contentSection.box.get_children();
+        const anchor = below ? rendered.findLast(candidate =>
+            candidate._todoIndex >= target.index && candidate._todoIndex < target.end) ?? row : row;
+        const [x, y] = anchor.get_transformed_position();
+        this._ext._dropLine.set_width(anchor.get_width());
+        this._ext._dropLine.set_position(x, below ? y + anchor.get_height() : y);
         this._ext._dropLine.visible = true;
         return DND.DragMotionResult.MOVE_DROP;
     }
@@ -333,29 +336,20 @@ export class DragDrop {
         }
     }
 
-    // Alt+↑ / Alt+↓: the adjacent task is the target, so one press is one step.
-    // The moved row keeps the key focus (handed back as _focusIndex).
+    // Alt+Up and Alt+Down move the same blocks as pointer dragging.
     async moveTask(index, categoryName, direction, snapshot) {
-        const sections = Storage.renderSections(Storage.parseDocument(snapshot.raw));
-        const sectionIndex = sections.findIndex(candidate => candidate.tasks.some(task => task.index === index));
-        const section = sections[sectionIndex];
-        const pos = section
-            ? section.tasks.findIndex(task => task.index === index)
-            : -1;
-        const other = direction === 'up' ? pos - 1 : pos + 1;
-        if (pos === -1 || other < 0 || other >= section.tasks.length) {
+        const siblings = Storage.taskReorderGroup(snapshot.raw, index);
+        const position = siblings.findIndex(block => block.index === index);
+        const source = siblings[position];
+        const target = siblings[position + (direction === 'up' ? -1 : 1)];
+        if (!source || !target) {
             return;
         }
-        const updated = Storage.moveTaskTo(snapshot.raw, index, section.tasks[other].index);
+        const updated = Storage.moveTaskTo(snapshot.raw, index, target.index);
         if (updated === snapshot.raw || !await this._commitMove(updated, snapshot, false)) {
             return;
         }
-        // Close interactions only once the move happens: without a refresh the menu
-        // would show a row that is already gone.
-        // moveTaskTo lands the task at `other` in the new document; remember its
-        // line index for the focus hand-back.
-        const moved = Storage.renderSections(Storage.parseDocument(updated))[sectionIndex];
-        this._ext._focusIndex = moved ? moved.tasks[other].index : -1;
+        this._ext._focusIndex = direction === 'up' ? target.index : target.end - (source.end - index);
         this._ext._menu.refreshTodoMenu();
     }
 

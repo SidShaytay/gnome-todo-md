@@ -63,8 +63,10 @@ file is missing. To use an existing UTF-8 Markdown file, choose it in
   the category color and checked when the task is done — so checking a task can
   never widen the menu
 - **Scrollable menu**: the sidebar and task area scroll independently.
-- **Reordering**: press and hold the task title, then drag it within its category.
-  With the row focused, use Alt+Up / Alt+Down. To reorder a category,
+- **Reordering**: press and hold the task title, then drag it relative to other
+  tasks at the same level under the same parent. A parent moves together with its
+  nested tasks and their order and tags. With the row focused, use Alt+Up /
+  Alt+Down for the same move. To reorder a category,
   drag its item vertically in the sidebar. A category that cannot move (the
   implicit `General`, or a section
   holding lines above its heading) refuses the drop and says why

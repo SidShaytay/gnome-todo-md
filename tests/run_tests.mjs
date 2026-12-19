@@ -1700,6 +1700,49 @@ function testPreambleBlanks() {
 
 // ---- moveTaskTo: drop-anywhere reordering (Faz 9 step 1) ------------------
 
+function testMoveTaskSubtree() {
+    const lines = [
+        '# T',
+        '## Work',
+        '- [ ] Parent A',
+        '  - [ ] A first @starred(1)',
+        '    - [ ] A grandchild',
+        '    A private note',
+        '  - [x] A second',
+        '- [ ] Parent B',
+        '  - [ ] B first',
+        '  - [ ] B second',
+    ];
+    const content = lines.join('\n') + '\n';
+    const parentsSwapped = [...lines.slice(0, 2), ...lines.slice(7), ...lines.slice(2, 7)];
+    const expected = parentsSwapped.join('\n') + '\n';
+
+    record('moveTaskTo: moving a parent down keeps both subtrees together',
+        Storage.moveTaskTo(content, 2, 7) === expected, '');
+    record('moveTaskTo: moving a parent up keeps children, tags and indented notes in order',
+        Storage.moveTaskTo(content, 7, 2) === expected, '');
+
+    const siblingsSwapped = [...lines.slice(0, 8), lines[9], lines[8]].join('\n') + '\n';
+    record('moveTaskTo: leaf tasks can be reordered under the same parent',
+        Storage.moveTaskTo(content, 8, 9) === siblingsSwapped, '');
+    record('moveTaskTo: a parent cannot be dropped on its own descendant',
+        Storage.moveTaskTo(content, 2, 4) === content, '');
+    record('moveTaskTo: children cannot be reordered across parents',
+        Storage.moveTaskTo(content, 6, 8) === content, '');
+
+    const crlf = lines.join('\r\n');
+    const crlfSwapped = parentsSwapped.join('\r\n');
+    record('moveTaskTo: moving down to the final subtree preserves CRLF and unterminated EOF',
+        Storage.moveTaskTo(crlf, 2, 7) === crlfSwapped, '');
+    record('moveTaskTo: moving the final subtree up preserves CRLF and unterminated EOF',
+        Storage.moveTaskTo(crlf, 7, 2) === crlfSwapped, '');
+
+    const flat = '# T\n## Work\n- [ ] one\n- [ ] two\n- [ ] three\n';
+    record('moveTaskTo: crossing flat siblings retains the existing drag direction',
+        Storage.moveTaskTo(flat, 2, 4) === '# T\n## Work\n- [ ] two\n- [ ] three\n- [ ] one\n'
+        && Storage.moveTaskTo(flat, 4, 2) === '# T\n## Work\n- [ ] three\n- [ ] one\n- [ ] two\n', '');
+}
+
 function testMoveTaskTo() {
     const FOUR = '# T\n## C\n- [ ] one\n- [ ] two\n- [ ] three\n- [ ] four\n';
 
@@ -2340,6 +2383,7 @@ testEditTask();
 testAddTask();
 testAddTaskCategorized();
 testMoveTaskTo();
+testMoveTaskSubtree();
 testMoveCategoryTo();
 testEmptyState();
 testExtensibilitySkeleton();
