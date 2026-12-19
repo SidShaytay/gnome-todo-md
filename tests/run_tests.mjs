@@ -1779,6 +1779,60 @@ function testMoveTaskToCategory() {
         Storage.moveTaskToCategory(source, 1, 'Home') === source, '');
 }
 
+function testTaskMarkdownClipboard() {
+    const content = [
+        '# T', '## Today', '- [ ] Parent', '  - [x] Selected @starred(1)',
+        '    - [ ] Child @due(2026-12-24)', '      Child note', '  - [ ] Other',
+    ].join('\r\n');
+    const copied = Storage.copyTaskMarkdown(content, 3);
+    record('copyTaskMarkdown: copies just the selected subtree with a rebased root and LF',
+        typeof copied === 'string'
+        && copied.replace(/\n$/, '') === '- [x] Selected @starred(1)\n  - [ ] Child @due(2026-12-24)\n    Child note',
+        JSON.stringify(copied));
+
+    const destination = [
+        '# T', '## Today', '- [ ] Parent', '  - [ ] Target',
+        '    - [x] Target child', '  - [ ] Next sibling',
+    ].join('\r\n');
+    const markdown = [
+        '- [x] Pasted @starred(1) @notifyid(11111111-1111-4111-8111-111111111111)',
+        '  - [ ] Pasted child @due(2026-12-24) @notifyid(22222222-2222-4222-8222-222222222222)',
+        '    Pasted child note',
+    ].join('\n');
+    const pasted = [
+        '# T', '## Today', '- [ ] Parent', '  - [ ] Target',
+        '    - [x] Target child', '  - [x] Pasted @starred(1)',
+        '    - [ ] Pasted child @due(2026-12-24)', '      Pasted child note',
+        '  - [ ] Next sibling',
+    ].join('\r\n');
+    record('pasteTaskMarkdown: creates a sibling after the target subtree with new reminder identities',
+        Storage.pasteTaskMarkdown(destination, 3, markdown) === pasted, '');
+
+    const eof = '# T\r\n## Today\r\n- [ ] Target';
+    record('pasteTaskMarkdown: inserting after the final task preserves document CRLF and unterminated EOF',
+        Storage.pasteTaskMarkdown(eof, 2, '- [ ] Pasted\n') === eof + '\r\n- [ ] Pasted', '');
+
+    const invalid = [
+        '- Plain bullet',
+        '## Inserted heading\n- [ ] Task',
+        '- [ ] First root\n- [ ] Second root',
+        '- [ ] Valid-looking task\u0000',
+        '- [ ] ',
+        '- [ ] @starred(1)',
+        '- [ ] Text\u0001with unsafe control',
+        '- [ ] Root\n  -\u00a0[ ] Hidden @notifyid(11111111-1111-4111-8111-111111111111)',
+    ];
+    for (const clipboard of invalid) {
+        record(`pasteTaskMarkdown: rejects ${JSON.stringify(clipboard)} with no document change`,
+            Storage.pasteTaskMarkdown(destination, 3, clipboard) === destination, '');
+    }
+    const note = '## A\n-   [ ] Target\n  - plain note\n';
+    record('pasteTaskMarkdown: refuses an insertion that would adopt an existing note',
+        Storage.pasteTaskMarkdown(note, 1, '- [ ] Inserted') === note, '');
+    record('pasteTaskMarkdown: invalid target leaves Markdown untouched',
+        Storage.pasteTaskMarkdown(destination, 1, '- [ ] Task') === destination, '');
+}
+
 function testMoveTaskTo() {
     const FOUR = '# T\n## C\n- [ ] one\n- [ ] two\n- [ ] three\n- [ ] four\n';
 
@@ -2419,6 +2473,7 @@ testEditTask();
 testAddTask();
 testAddTaskCategorized();
 testMoveTaskTo();
+testTaskMarkdownClipboard();
 testMoveTaskToCategory();
 testMoveTaskSubtree();
 testMoveCategoryTo();

@@ -182,6 +182,13 @@ fallback. The gate checks the file, line and guarded branch in the ZIP.
 Another call or a changed guard requires review. The metadata exception
 is limited to the tested 46–51 list.
 
+The clipboard actions in this fork trigger `EGO-A-005`, which is a request for
+reviewer scrutiny. The package description discloses clipboard text access, and
+the two calls are wired to explicit task menu actions. The local gate accepts
+those two exact call sites and checks their menu wiring and disclosure.
+Additional access still fails the gate. The extensions.gnome.org reviewer
+must assess clipboard access independently.
+
 ---
 
 ## Screenshot procedure (per upload)

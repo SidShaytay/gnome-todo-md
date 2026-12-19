@@ -339,6 +339,28 @@ async function testNavigation() {
     await settleFile(ext);
     select('Category: Destination');
     assert(taskRow(content, 'Child one').mapped, 'The relocated task is missing from its destination');
+    click(taskRow(content, 'Child one'), 'Task actions');
+    click(root, 'Copy task as Markdown');
+    const clipboard = St.Clipboard.get_default();
+    const pasteType = St.ClipboardType.CLIPBOARD;
+    const copied = await new Promise(resolve => clipboard.get_text(pasteType, (_clipboard, text) => resolve(text)));
+    assert(copied === '- [ ] Child one @starred(1)\n  Nested note' && read() === movedFile,
+        'Copy changed the source or lost the task, tag or note');
+
+    select('Category: Hierarchy');
+    click(taskRow(content, 'Parent one'), 'Task actions');
+    click(root, 'Paste Markdown below');
+    const pasted = movedFile.replace('- [ ] Parent one\n',
+        '- [ ] Parent one\n- [ ] Child one @starred(1)\n  Nested note\n');
+    await until(() => read() === pasted, 'Pasting did not insert the copied subtree at the requested row');
+    await settleFile(ext);
+
+    clipboard.set_text(pasteType, '## Not a task');
+    click(taskRow(content, 'Parent one'), 'Task actions');
+    click(root, 'Paste Markdown below');
+    await until(() => ext._menu._notice.text.includes('Paste one Markdown checkbox'),
+        'Invalid clipboard text produced no feedback');
+    assert(read() === pasted, 'Invalid clipboard text changed the todo file');
     console.log('Phase 17 navigation: keyboard scrolling, ordering and minimum width passed');
 }
 

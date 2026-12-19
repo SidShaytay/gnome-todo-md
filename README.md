@@ -73,6 +73,9 @@ file is missing. To use an existing UTF-8 Markdown file, choose it in
 - **Move to category** in a task’s action menu moves the task and its nested
   content to another uniquely named category. A nested task becomes a top-level
   task in the destination.
+- **Copy task as Markdown** copies a task and its nested content. **Paste
+  Markdown below** inserts one copied subtree after the selected task’s nested
+  content. Copied tasks receive new reminder identities on paste.
 - **Fixed menu width**: the frame never widens or shrinks with the content; long
   texts truncate with an ellipsis
 - Complete tasks and toggle stars from the row. The three-dot menu opens the task
@@ -240,7 +243,8 @@ editor does not produce a whole-file diff.
 
 Todo MD reads and writes exactly one file — the markdown todo file you configure
 — plus its own GSettings schema. There are no network requests, no
-subprocesses and no clipboard use. Writes are atomic (`Gio.File.replace_contents`,
+subprocesses. Clipboard text is accessed only for explicit copy and paste
+actions. Writes are atomic (`Gio.File.replace_contents`,
 temp file + rename), and the `Gio.FileMonitor` on the file recognises the
 extension's own writes so they do not trigger a second rebuild.
 

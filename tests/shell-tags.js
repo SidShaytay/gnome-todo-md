@@ -108,7 +108,9 @@ async function testTags() {
     await smoke();
 
     const future = '  -  [ ]  Future @start(2090-12-03) @due(2090-12-01 at 10:00) @unrelated(keep)\r\n';
-    const dateOnly = '- [ ] Date only @due(2090-12-01)\r\n';
+    // Keep these tasks at the same Markdown indentation. Swapping with an
+    // unindented item would put Future under it and is correctly refused.
+    const dateOnly = '  - [ ] Date only @due(2090-12-01)\r\n';
     const initial = '# Tasks\r\n## Test\r\n' + future + dateOnly +
         '- [ ] Warnings @start(bad) @due(2090-12-01) @due(x)\r\n';
     write(initial);

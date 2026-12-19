@@ -597,9 +597,12 @@ function reindentLine(text, removeColumns, addedPrefix = '') {
 function keptTaskParents(before, proposed, lines, promotedIndex = null) {
     const originalParents = new Map(before.map(({index, parent}) =>
         [index, index === promotedIndex ? null : parent]));
-    const proposedBlocks = taskBlocks(proposed);
-    return proposedBlocks.length === before.length && proposedBlocks.every(({index, parent}) =>
-        originalParents.get(lines[index].index) === (parent === null ? null : lines[parent].index));
+    return taskParentsMatch(originalParents, taskBlocks(proposed), lines);
+}
+
+function taskParentsMatch(expected, proposedBlocks, lines) {
+    return proposedBlocks.length === expected.size && proposedBlocks.every(({index, parent}) =>
+        expected.get(lines[index].index) === (parent === null ? null : lines[parent].index));
 }
 
 export function taskMoveCategories(content, sourceIndex) {
@@ -628,6 +631,82 @@ export function moveTaskToCategory(content, sourceIndex, name) {
     const lines = relocateTaskLines(content, source, destination, true);
     const proposed = lines.map(({text}) => text).join('\n');
     return keptTaskParents(blocks, proposed, lines, sourceIndex) ? proposed : content;
+}
+
+export function copyTaskMarkdown(content, sourceIndex) {
+    const source = taskBlocks(content).find(block => block.index === sourceIndex);
+    if (!source) {
+        return null;
+    }
+    const lines = content.split('\n').slice(source.index, source.end);
+    const columns = indentationColumns(lines[0].match(/^[ \t]*/)[0]);
+    return lines.map(line => reindentLine(line.replace(/\r$/, ''), columns)).join('\n');
+}
+
+export function pasteTaskMarkdown(content, targetIndex, markdown) {
+    if (typeof markdown !== 'string' || markdown.length > 64 * 1024 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/.test(markdown)) {
+        return content;
+    }
+    const normalized = markdown.replace(/\r\n/g, '\n').replace(/(?:\n[ \t]*)+$/, '');
+    if (!normalized || normalized.includes('\r')) {
+        return content;
+    }
+
+    const pastedLines = normalized.split('\n');
+    const clipboardDoc = parseDocument(normalized);
+    const pastedBlocks = taskBlocks(normalized, clipboardDoc);
+    const parsedTasks = clipboardDoc.categories.flatMap(categoryTasks);
+    // Every checkbox must be accounted for, including when stripping reminder IDs.
+    if (parsedTasks.length !== pastedBlocks.length || parsedTasks.some((task, index) =>
+        task.index !== pastedBlocks[index].index || !task.text)) {
+        return content;
+    }
+    const root = pastedBlocks[0];
+    if (root?.index !== 0 || root.end !== pastedLines.length) {
+        return content;
+    }
+    const blocks = taskBlocks(content);
+    const target = blocks.find(block => block.index === targetIndex);
+    if (!target) {
+        return content;
+    }
+
+    const lines = content.split('\n').map((text, index) => ({text, index}));
+    const rootColumns = indentationColumns(pastedLines[0].match(/^[ \t]*/)[0]);
+    const prefix = lines[targetIndex].text.match(/^[ \t]*/)[0];
+    for (const {index} of pastedBlocks) {
+        const [, marker, raw] = pastedLines[index].match(/^([ \t]*-\s+\[[ xX]\]\s+)(.*)$/);
+        if (taskTagSpans(raw).some(tag => tag.key === REMINDER_ID_TAG)) {
+            const withoutId = updateTaskTagText(raw, REMINDER_ID_TAG, null, {resolveDuplicates: true});
+            if (withoutId === null) {
+                return content;
+            }
+            pastedLines[index] = marker + withoutId;
+        }
+    }
+    const nextId = lines.length;
+    const cr = content.includes('\r\n') ? '\r' : '';
+    const atEnd = target.end === lines.length;
+    if (atEnd && !lines.at(-1).text.endsWith('\r')) {
+        lines.at(-1).text += cr;
+    }
+    const inserted = pastedLines.map((line, index) => ({
+        text: reindentLine(line, rootColumns, prefix) +
+            (atEnd && index === pastedLines.length - 1 ? '' : cr),
+        index: nextId + index,
+    }));
+    const combined = lines.slice(0, target.end).concat(inserted, lines.slice(target.end));
+    const proposed = combined.map(({text}) => text).join('\n');
+    const proposedBlocks = taskBlocks(proposed);
+    if (proposedBlocks.find(block => block.index === target.end)?.end !== target.end + inserted.length) {
+        return content;
+    }
+    const parents = new Map(blocks.map(({index, parent}) => [index, parent]));
+    for (const {index, parent} of pastedBlocks) {
+        parents.set(nextId + index, parent === null ? target.parent : nextId + parent);
+    }
+    return taskParentsMatch(parents, proposedBlocks, combined) ? proposed : content;
 }
 
 // Category Operations

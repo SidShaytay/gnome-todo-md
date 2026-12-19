@@ -72,7 +72,8 @@ export function capWidth(actor, menuWidth) {
 // Row builders: task rows, inline add/edit entries.
 // Callbacks are injected; this module keeps no extension state.
 export class RowFactory {
-    constructor({menuWidth, onToggle, onToggleStar, onEdit, onEditTag, onTaskActions, onDelete, onMove, onMoveCategory, onDragBegin,
+    constructor({menuWidth, onToggle, onToggleStar, onEdit, onEditTag, onTaskActions, onDelete, onMove, onMoveCategory,
+        onCopyMarkdown, onPasteMarkdown, onDragBegin,
         onDragEnd, onDrop}) {
         this._menuWidth = menuWidth;
         this._onToggle = onToggle;
@@ -83,6 +84,8 @@ export class RowFactory {
         this._onDelete = onDelete;
         this._onMove = onMove;
         this._onMoveCategory = onMoveCategory;
+        this._onCopyMarkdown = onCopyMarkdown;
+        this._onPasteMarkdown = onPasteMarkdown;
         this._onDragBegin = onDragBegin;
         this._onDragEnd = onDragEnd;
         this._onDrop = onDrop;
@@ -262,6 +265,15 @@ export class RowFactory {
                 back.grab_key_focus();
             });
         }
+
+        action('Copy task as Markdown', () => {
+            close();
+            this._onCopyMarkdown(task, snapshot);
+        });
+        action('Paste Markdown below', () => {
+            close();
+            this._onPasteMarkdown(task, snapshot);
+        });
 
         const confirmation = formColumn();
         confirmation.hide();
