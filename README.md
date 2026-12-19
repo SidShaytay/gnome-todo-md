@@ -70,6 +70,9 @@ file is missing. To use an existing UTF-8 Markdown file, choose it in
   drag its item vertically in the sidebar. A category that cannot move (the
   implicit `General`, or a section
   holding lines above its heading) refuses the drop and says why
+- **Move to category** in a task’s action menu moves the task and its nested
+  content to another uniquely named category. A nested task becomes a top-level
+  task in the destination.
 - **Fixed menu width**: the frame never widens or shrinks with the content; long
   texts truncate with an ellipsis
 - Complete tasks and toggle stars from the row. The three-dot menu opens the task

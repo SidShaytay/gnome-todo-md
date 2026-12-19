@@ -160,6 +160,15 @@ export class TaskActions {
         this._apply(Storage.toggleTaskStar(snapshot.raw, task.index, task.raw), snapshot, task.index);
     }
 
+    moveToCategory(task, snapshot, name) {
+        const updated = Storage.moveTaskToCategory(snapshot.raw, task.index, name);
+        if (updated === snapshot.raw) {
+            this._ext._menu.showNotice('This task could not be moved without changing the list structure.');
+            return;
+        }
+        this._apply(updated, snapshot, task.index, true);
+    }
+
     deleteTask(index, snapshot) {
         this._apply(Storage.deleteTask(snapshot.raw, index) || '\n', snapshot, index, true);
     }

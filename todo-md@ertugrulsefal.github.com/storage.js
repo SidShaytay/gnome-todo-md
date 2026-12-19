@@ -480,8 +480,7 @@ export function indentationColumns(prefix) {
     return columns;
 }
 
-function taskBlocks(content) {
-    const doc = parseDocument(content);
+function taskBlocks(content, doc = parseDocument(content)) {
     const categories = new Map();
     for (const category of doc.categories) {
         for (const {index} of categoryTasks(category)) {
@@ -547,11 +546,26 @@ export function moveTaskTo(content, fromIndex, toIndex) {
         return content;
     }
 
+    const lines = relocateTaskLines(content, source, fromIndex < toIndex ? target.end : target.index);
+    const proposed = lines.map(({text}) => text).join('\n');
+    // Uneven but initially valid siblings can become parent and child after a swap.
+    return keptTaskParents(blocks, proposed, lines) ? proposed : content;
+}
+
+function relocateTaskLines(content, source, destination, rebase = false) {
     const original = content.split('\n').map((text, index) => ({text, index}));
     const originalEnd = original.length - 1;
     const length = source.end - source.index;
     const moving = original.splice(source.index, length);
-    const insertion = fromIndex < toIndex ? target.end - length : target.index;
+    if (rebase) {
+        const rootColumns = indentationColumns(moving[0].text.match(/^[ \t]*/)[0]);
+        if (rootColumns > 0) {
+            for (const line of moving) {
+                line.text = reindentLine(line.text, rootColumns);
+            }
+        }
+    }
+    const insertion = destination > source.index ? destination - length : destination;
     const lines = original.slice(0, insertion).concat(moving, original.slice(insertion));
 
     // CR belongs to the separator. Swap it when an unterminated final line moves.
@@ -560,13 +574,52 @@ export function moveTaskTo(content, fromIndex, toIndex) {
         previousEnd.text += '\r';
         lines[originalEnd].text = lines[originalEnd].text.slice(0, -1);
     }
-    const proposed = lines.map(({text}) => text).join('\n');
-    const originalParents = new Map(blocks.map(({index, parent}) => [index, parent]));
+    return lines;
+}
+
+function reindentLine(text, removeColumns) {
+    if (!text.trim()) {
+        return text;
+    }
+    const prefix = text.match(/^[ \t]*/)[0];
+    const remaining = Math.max(0, indentationColumns(prefix) - removeColumns);
+    return ' '.repeat(remaining) + text.slice(prefix.length);
+}
+
+function keptTaskParents(before, proposed, lines, promotedIndex = null) {
+    const originalParents = new Map(before.map(({index, parent}) =>
+        [index, index === promotedIndex ? null : parent]));
     const proposedBlocks = taskBlocks(proposed);
-    // Uneven but initially valid siblings can become parent and child after a swap.
-    const keptParents = proposedBlocks.length === blocks.length && proposedBlocks.every(({index, parent}) =>
+    return proposedBlocks.length === before.length && proposedBlocks.every(({index, parent}) =>
         originalParents.get(lines[index].index) === (parent === null ? null : lines[parent].index));
-    return keptParents ? proposed : content;
+}
+
+export function taskMoveCategories(content, sourceIndex) {
+    const doc = parseDocument(content);
+    const source = doc.categories.find(category => categoryTasks(category)
+        .some(task => task.index === sourceIndex));
+    if (!source) {
+        return [];
+    }
+    return doc.categories.filter(category => category !== source &&
+        !hasAmbiguousCategory(doc.categories, category.name)).map(({name}) => name);
+}
+
+export function moveTaskToCategory(content, sourceIndex, name) {
+    const doc = parseDocument(content);
+    const blocks = taskBlocks(content, doc);
+    const source = blocks.find(block => block.index === sourceIndex);
+    const target = doc.categories.findIndex(category => category.name === name);
+    if (!source || target === -1 || source.category === doc.categories[target] ||
+        hasAmbiguousCategory(doc.categories, name)) {
+        return content;
+    }
+
+    const end = content.split('\n').length - Number(content.endsWith('\n'));
+    const destination = doc.categories[target + 1]?.headingIndex ?? end;
+    const lines = relocateTaskLines(content, source, destination, true);
+    const proposed = lines.map(({text}) => text).join('\n');
+    return keptTaskParents(blocks, proposed, lines, sourceIndex) ? proposed : content;
 }
 
 // Category Operations
