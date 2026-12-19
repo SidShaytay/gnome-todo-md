@@ -1765,6 +1765,13 @@ function testMoveTaskToCategory() {
         Storage.moveTaskToCategory(source, 3, 'Missing') === source
         && Storage.moveTaskToCategory(source, 3, 'Work') === source, '');
 
+    const tabs = '## A\n- [ ] Parent\n  -\t[ ] Child @notifyid(x)\n    - note\n## B\n';
+    const promoted = '## A\n- [ ] Parent\n## B\n- [ ] Child @notifyid(x)\n  - note\n';
+    const back = '## A\n- [ ] Parent\n- [ ] Child @notifyid(x)\n  - note\n## B\n';
+    const afterPromotion = Storage.moveTaskToCategory(tabs, 2, 'B');
+    record('moveTaskToCategory: rebasing a tab after a bullet keeps the following note attached',
+        afterPromotion === promoted && Storage.moveTaskToCategory(afterPromotion, 3, 'A') === back, '');
+
     const duplicateDestination = source + '\r\n## Home  \r\n- [ ] Another home task';
     record('moveTaskToCategory: ambiguous destination leaves Markdown untouched',
         Storage.moveTaskToCategory(duplicateDestination, 3, 'Home') === duplicateDestination, '');

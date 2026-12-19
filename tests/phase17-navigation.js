@@ -328,11 +328,11 @@ async function testNavigation() {
     const movedChild = taskRow(content, 'Child one');
     click(movedChild, 'Task actions');
     click(root, 'Move to category');
-    assert(control(root, 'Move to Destination').mapped, 'A unique destination was not offered');
+    assert(control(root, 'Move to “Destination”').mapped, 'A unique destination was not offered');
     click(root, 'Back to task actions');
     assert(control(root, 'Move to category').has_key_focus(), 'The move menu lost its focus on Back');
     click(root, 'Move to category');
-    click(root, 'Move to Destination');
+    click(root, 'Move to “Destination”');
     const movedFile = destinationFixture.replace('  - [ ] Child one @starred(1)\n    Nested note\n', '') +
         '- [ ] Child one @starred(1)\n  Nested note\n';
     await until(() => read() === movedFile, 'The move did not preserve the child, note and priority');

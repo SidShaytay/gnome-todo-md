@@ -251,7 +251,7 @@ export class RowFactory {
                 move.grab_key_focus();
             }, '', destinationMenu);
             for (const destination of destinations) {
-                action(`Move to ${destination || 'Unnamed category'}`, () => {
+                action(destination ? `Move to “${destination}”` : 'Move to unnamed category', () => {
                     close();
                     this._onMoveCategory(task, snapshot, destination);
                 }, '', destinationMenu);

@@ -577,13 +577,21 @@ function relocateTaskLines(content, source, destination, rebase = false) {
     return lines;
 }
 
-function reindentLine(text, removeColumns) {
-    if (!text.trim()) {
+function reindentLine(text, removeColumns, addedPrefix = '') {
+    if (!text.trim() || (removeColumns === 0 && !addedPrefix)) {
         return text;
     }
     const prefix = text.match(/^[ \t]*/)[0];
     const remaining = Math.max(0, indentationColumns(prefix) - removeColumns);
-    return ' '.repeat(remaining) + text.slice(prefix.length);
+    const indent = addedPrefix + ' '.repeat(remaining);
+    const body = text.slice(prefix.length);
+    // A tab after a list marker can change width when the marker moves.
+    const marker = body.match(/^([-+*]|\d{1,9}[.)])([ \t]+)/);
+    if (marker?.[2].includes('\t')) {
+        const padding = indentationColumns(prefix + marker[0]) - indentationColumns(prefix + marker[1]);
+        return indent + marker[1] + ' '.repeat(padding) + body.slice(marker[0].length);
+    }
+    return indent + body;
 }
 
 function keptTaskParents(before, proposed, lines, promotedIndex = null) {
