@@ -1817,11 +1817,18 @@ function testTaskMarkdownClipboard() {
         '## Inserted heading\n- [ ] Task',
         '- [ ] First root\n- [ ] Second root',
         '- [ ] Valid-looking task\u0000',
+        '- [ ] ',
+        '- [ ] @starred(1)',
+        '- [ ] Text\u0001with unsafe control',
+        '- [ ] Root\n  -\u00a0[ ] Hidden @notifyid(11111111-1111-4111-8111-111111111111)',
     ];
     for (const clipboard of invalid) {
         record(`pasteTaskMarkdown: rejects ${JSON.stringify(clipboard)} with no document change`,
             Storage.pasteTaskMarkdown(destination, 3, clipboard) === destination, '');
     }
+    const note = '## A\n-   [ ] Target\n  - plain note\n';
+    record('pasteTaskMarkdown: refuses an insertion that would adopt an existing note',
+        Storage.pasteTaskMarkdown(note, 1, '- [ ] Inserted') === note, '');
     record('pasteTaskMarkdown: invalid target leaves Markdown untouched',
         Storage.pasteTaskMarkdown(destination, 1, '- [ ] Task') === destination, '');
 }
