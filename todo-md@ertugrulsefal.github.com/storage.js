@@ -275,12 +275,23 @@ export function categoryTasks(category) {
 // The category list the menu renders, and the single source of truth for "which categories
 // exist". A category-less document gets a synthesized 'General' entry.
 export function renderSections(doc) {
-    const sections = doc.categories.map(category => ({
-        name: category.name,
-        tasks: categoryTasks(category),
-    }));
+    const sections = doc.categories.map(category => {
+        const rows = category.items.flatMap(item => {
+            if (item.type === 'task') {
+                return [item];
+            }
+            const bullet = item.raw.match(/^([ \t]*)[-+*][ \t]+(\S.*)$/);
+            // A Markdown thematic break can look like a spaced-out bullet.
+            if (!bullet || /^(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,})$/.test(item.raw.trim())) {
+                return [];
+            }
+            const [, indent, text] = bullet;
+            return [{type: 'bullet', indent, text}];
+        });
+        return {name: category.name, tasks: categoryTasks(category), rows};
+    });
     if (sections.length === 0) {
-        sections.push({name: FALLBACK_CATEGORY, tasks: []});
+        sections.push({name: FALLBACK_CATEGORY, tasks: [], rows: []});
     }
     return sections;
 }

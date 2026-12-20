@@ -195,7 +195,7 @@ export class MenuView {
         } else if (emptyDocument) {
             this._showStatus('Add your first task', 'Start in General or create a category.',
                 [add, create], true);
-        } else if (!rows && visibleSections.every(({tasks}) => tasks.length === 0)) {
+        } else if (!rows && visibleSections.every(section => section.rows.length === 0)) {
             this._showStatus('No tasks yet', visibleSections.length > 1
                 ? 'Choose a category for your first task.' : 'Add the first task to this category.', [add]);
         } else {
@@ -607,9 +607,13 @@ export class MenuView {
             header.set_x_expand(true);
             contentSection.addMenuItem(header);
 
-            for (const task of section.tasks) {
-                const taskRow = this._addTaskRow(task, section.name, prunedColors, todo);
-                if (task.index === focusTarget) {
+            for (const item of section.rows) {
+                if (item.type === 'bullet') {
+                    contentSection.addMenuItem(this._ext._rowFactory.makeBulletRow(item));
+                    continue;
+                }
+                const taskRow = this._addTaskRow(item, section.name, prunedColors, todo);
+                if (item.index === focusTarget) {
                     focusRow = taskRow;
                 }
             }
