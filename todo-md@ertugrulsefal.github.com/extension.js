@@ -18,9 +18,79 @@ import {SavedViewPanel} from './savedViewPanel.js';
 import {SAVED_VIEWS_KEY} from './savedViews.js';
 import {NotificationScheduler} from './notificationScheduler.js';
 import {resolveTodoPath} from './storage.js';
+import {popupArgs} from './compat.js';
+import {LiveReload} from './liveReload.js';
 
 export default class TodoExtension extends Extension {
     enable() {
+        // Shell keeps this instance across reloads. Later builds own only the widget.
+        this._reloadOwner = this;
+        this._activeWidget = this;
+        this._enableWidget();
+        this._reloadSettings = this._settings;
+        this._codeReload = new LiveReload(this.dir, () => this._canReload(), Widget => this._replaceWidget(Widget));
+        this._reloadSettingsSignal = this._reloadSettings.connect('changed::developer-live-reload',
+            () => this._updateReloadMode());
+        this._updateReloadMode();
+    }
+
+    get canRequestReload() {
+        return this._reloadOwner?._reloadSettings?.get_boolean('developer-live-reload') ?? false;
+    }
+
+    requestReload() {
+        if (!this.canRequestReload || !this._canReplacePanel()) {
+            this._menu.showNotice('Finish editing or saving before reloading Todo MD.');
+            return;
+        }
+        const menu = this._indicator.menu;
+        menu.close(popupArgs(menu, 'close', false));
+        this._reloadOwner._codeReload.request();
+    }
+
+    _updateReloadMode() {
+        try {
+            this._codeReload.setEnabled(this._reloadSettings.get_boolean('developer-live-reload'));
+        } catch (error) {
+            console.warn(`Todo MD could not watch its JavaScript: ${error.message}`);
+        }
+        this._activeWidget._menu.updateReloadButton();
+    }
+
+    _canReplacePanel() {
+        return this._indicator && !this._tasks.hasDraft && !this._management.actor &&
+            !this._dragging && !this._file.pending && !this._file.saving;
+    }
+
+    _canReload() {
+        const widget = this._activeWidget;
+        return widget?._canReplacePanel() && !widget._indicator.menu.isOpen && !widget._openIdleId &&
+            !Main.sessionMode.isLocked;
+    }
+
+    _replaceWidget(Widget) {
+        const outgoing = this._activeWidget;
+        const candidate = new Widget(this.metadata);
+        if (!['_enableWidget', '_disableWidget', '_canReplacePanel'].every(method =>
+            typeof candidate[method] === 'function')) {
+            throw new Error('The updated widget is incompatible with the running extension loader');
+        }
+        candidate._reloadOwner = this;
+        outgoing._disableWidget();
+        try {
+            candidate._enableWidget();
+            this._activeWidget = candidate;
+        } catch (error) {
+            try {
+                candidate._disableWidget();
+            } finally {
+                outgoing._enableWidget();
+            }
+            throw error;
+        }
+    }
+
+    _enableWidget() {
         this._openIdleId = 0;
 
         // The schema id comes from metadata.json.
@@ -106,6 +176,9 @@ export default class TodoExtension extends Extension {
                     // Re-read in the background; the callback refreshes, and an
                     // interaction just opened survives it.
                     this._loadTodo();
+                    if (this._reloadOwner._codeReload?.failed) {
+                        this._menu.showNotice('Reload failed. Todo MD is still running the previous code.');
+                    }
                     // GLib.idle_add takes (priority, func); the id is kept so
                     // disable() can cancel a pending idle.
                     if (this._openIdleId) {
@@ -194,9 +267,22 @@ export default class TodoExtension extends Extension {
     }
 
     disable() {
-        this._file.destroy();
+        if (this._reloadSettingsSignal) {
+            this._reloadSettings.disconnect(this._reloadSettingsSignal);
+            this._reloadSettingsSignal = null;
+        }
+        this._reloadSettings = null;
+        this._codeReload?.destroy();
+        this._codeReload = null;
+        this._activeWidget?._disableWidget();
+        this._activeWidget = null;
+        this._reloadOwner = null;
+    }
+
+    _disableWidget() {
+        this._file?.destroy();
         this._file = null;
-        this._notifications.destroy();
+        this._notifications?.destroy();
         this._notifications = null;
         // Every main loop source must go, even one already returning SOURCE_REMOVE.
         if (this._openIdleId) {
@@ -219,10 +305,14 @@ export default class TodoExtension extends Extension {
             this._settings.disconnect(this._widthSignal);
             this._widthSignal = null;
         }
-        this._settings.disconnect(this._viewsSignal);
+        if (this._viewsSignal) {
+            this._settings.disconnect(this._viewsSignal);
+        }
         this._viewsSignal = null;
-        this._menu.closeTaskActions();
-        this._management.destroy();
+        this._menu?.closeTaskActions();
+        if (this._management) {
+            this._management.destroy();
+        }
         this._management = null;
         this._savedViewPanel = null;
         this._activeViewId = null;
@@ -238,7 +328,7 @@ export default class TodoExtension extends Extension {
             this._dragMonitor = null;
         }
         this._dragging = null;
-        this._dnd.stopAutoScroll();
+        this._dnd?.stopAutoScroll();
         if (this._dropLine) {
             this._dropLine.destroy();
             this._dropLine = null;
@@ -260,9 +350,13 @@ export default class TodoExtension extends Extension {
             this._scrollWrapper = null;
         }
         if (this._indicator) {
-            this._indicator.menu.actor.disconnect(this._captureSignal);
+            if (this._captureSignal) {
+                this._indicator.menu.actor.disconnect(this._captureSignal);
+            }
             this._captureSignal = null;
-            this._indicator.menu.disconnect(this._openSignal);
+            if (this._openSignal) {
+                this._indicator.menu.disconnect(this._openSignal);
+            }
             this._openSignal = null;
             this._indicator.destroy();
             this._indicator = null;

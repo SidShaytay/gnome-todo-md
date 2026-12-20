@@ -293,6 +293,13 @@ For a development install symlinked to this checkout, run
 `glib-compile-schemas --strict todo-md@ertugrulsefal.github.com/schemas/`
 after a schema change, then log out and back in to load it on GNOME 50.
 
+For local JavaScript development, turn on **Live-reload JavaScript** in
+**Preferences → General → Development**. After a source edit, Todo MD refreshes
+once the popup is closed and pending edits are resolved. The refresh button in
+the header also requests a reload. An invalid update keeps the previous widget
+running. The setting is off by default. The running Shell still needs a fresh
+session for changes to the loader itself, stylesheets, or GSettings schemas.
+
 For the targeted headless Wayland test on GNOME 50.1, build the package with
 `bash tools/make-package.sh` and pass its ZIP path to
 `bash tests/shell-tags.sh`. The script starts a Shell with an isolated home

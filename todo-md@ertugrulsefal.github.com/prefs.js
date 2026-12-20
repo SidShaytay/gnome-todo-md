@@ -103,6 +103,15 @@ export default class TodoMDPreferences extends ExtensionPreferences {
         settings.bind('menu-width', widthRow, 'value',
             Gio.SettingsBindFlags.DEFAULT);
         group.add(widthRow);
+
+        const developer = new Adw.PreferencesGroup({title: 'Development'});
+        page.add(developer);
+        const liveReload = new Adw.SwitchRow({
+            title: 'Live-reload JavaScript',
+            subtitle: 'Reload local Todo MD code changes after the menu closes.',
+        });
+        settings.bind('developer-live-reload', liveReload, 'active', Gio.SettingsBindFlags.DEFAULT);
+        developer.add(liveReload);
     }
 
     _buildColorsPage(window, settings) {

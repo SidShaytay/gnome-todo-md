@@ -67,6 +67,10 @@ export class MenuView {
         this._preferencesButton = makeIconButton('Extension preferences',
             'preferences-system-symbolic', () => this._openPreferences());
         this.header.add_child(this._preferencesButton);
+        this._reloadButton = makeIconButton('Reload Todo MD',
+            'view-refresh-symbolic', () => this._ext.requestReload());
+        this.header.add_child(this._reloadButton);
+        this.updateReloadButton();
         this._body = new St.BoxLayout({style_class: 'todo-menu-body', x_expand: true});
         this._taskArea = new St.Widget({layout_manager: new Clutter.BinLayout(),
             clip_to_allocation: true, x_expand: true});
@@ -118,6 +122,12 @@ export class MenuView {
         this._addButton.set_can_focus((canAdd || canResume) && !editing);
         this._preferencesButton.set_reactive(!editing);
         this._preferencesButton.set_can_focus(!editing);
+        this._reloadButton.set_reactive(!editing);
+        this._reloadButton.set_can_focus(!editing);
+    }
+
+    updateReloadButton() {
+        this._reloadButton.visible = this._ext.canRequestReload;
     }
 
     _openTaskForm(fromStatus = false) {

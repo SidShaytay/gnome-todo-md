@@ -3,7 +3,7 @@
 #
 # The zip root must contain only runtime files (EGO review rules):
 #   extension.js metadata.json prefs.js storage.js sidebar.js rowFactory.js
-#   fileSync.js taskActions.js categoryPanel.js managementDialog.js dragDrop.js menuView.js
+#   fileSync.js liveReload.js taskActions.js categoryPanel.js managementDialog.js dragDrop.js menuView.js
 #   panelForm.js taskEditor.js taskDraft.js scheduleControls.js compat.js repeat.js reminders.js
 #   notificationScheduler.js savedViews.js savedViewPanel.js stylesheet.css
 #   schemas/<id>.gschema.xml LICENSE
@@ -43,6 +43,7 @@ FILES=(
     "$EXT_DIR/prefs.js"
     "$EXT_DIR/storage.js"
     "$EXT_DIR/fileSync.js"
+    "$EXT_DIR/liveReload.js"
     "$EXT_DIR/taskActions.js"
     "$EXT_DIR/categoryPanel.js"
     "$EXT_DIR/managementDialog.js"
