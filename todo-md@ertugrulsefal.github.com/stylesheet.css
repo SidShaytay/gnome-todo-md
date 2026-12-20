@@ -153,17 +153,21 @@
     margin-right: 32px;
 }
 
-.todo-check {
+.todo-check,
+.todo-bullet-marker {
     min-width: 16px;
     max-width: 16px;
     min-height: 16px;
     max-height: 16px;
-    border: 1.5px solid;
+    border: 1.5px solid transparent;
+    margin-right: 6px;
+}
+
+.todo-check {
     /* Fallback only — the real colour follows the shell's colour scheme (see
      * the theme-aware block at the end of this file). */
     border-color: rgba(128, 128, 128, 0.55);
     border-radius: 999px;
-    margin-right: 6px;
 }
 
 .todo-check-done {

@@ -69,6 +69,13 @@ export function capWidth(actor, menuWidth) {
     actor.set_style(`max-width: ${menuWidth}px;`);
 }
 
+function setListIndent(actor, indent) {
+    // Keep enough space for labels even with deeply nested lists.
+    const columns = Math.min(Storage.indentationColumns(indent ?? ''), 8);
+    const edge = actor.get_text_direction() === Clutter.TextDirection.RTL ? 'right' : 'left';
+    actor.set_style(`padding-${edge}: ${columns * 7}px;`);
+}
+
 // Row builders: task rows, inline add/edit entries.
 // Callbacks are injected; this module keeps no extension state.
 export class RowFactory {
@@ -91,6 +98,24 @@ export class RowFactory {
         this._onDrop = onDrop;
     }
 
+    makeBulletRow({text, indent, index}) {
+        const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false,
+            reactive: false, hover: false});
+        const line = new St.BoxLayout({style_class: 'todo-task-first-line', x_expand: true});
+        setListIndent(line, indent);
+        const marker = new St.Bin({style_class: 'todo-bullet-marker', y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Label({text: '•', x_align: Clutter.ActorAlign.CENTER})});
+        const label = this.makeEditorLabel(text, 'todo-text');
+        label.set_y_align(Clutter.ActorAlign.CENTER);
+        line.add_child(marker);
+        line.add_child(label);
+        row._todoBulletIndex = index;
+        row.accessible_role = Atk.Role.LIST_ITEM;
+        row.label_actor = label;
+        row.add_child(line);
+        return row;
+    }
+
     makeTaskRow(task, categoryName, colors, snapshot, inSavedView = false) {
         const index = task.index;
         // Shell binds hover to keyboard focus by default, even under an open task menu.
@@ -107,11 +132,7 @@ export class RowFactory {
         ].filter(([, text]) => text !== null);
         const categoryHint = inSavedView ? `Category: ${categoryName || 'Unnamed category'}` : '';
         const {lines, firstLine, buttons} = this.makeTagLines(row, details, task, snapshot, categoryHint);
-        // Limit the visual indent so unusually deep lists still leave space for the task.
-        const columns = Storage.indentationColumns(task.indent ?? '');
-        const offset = Math.min(columns, 8) * 7;
-        const leadingEdge = lines.get_text_direction() === Clutter.TextDirection.RTL ? 'right' : 'left';
-        lines.set_style(`padding-${leadingEdge}: ${offset}px;`);
+        setListIndent(lines, task.indent);
         const label = new St.Label({
             text: task.text,
             style_class: task.done ? 'todo-text todo-done' : 'todo-text',

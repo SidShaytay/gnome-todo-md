@@ -181,6 +181,53 @@ async function testPanel() {
         names() === 'All tasks|Category: Renamed outside|Category: Outside' && read() === removed,
     'Deleting the view failed to return focus to All or changed Markdown');
     console.log('Saved views test: group boundaries, panel editors, category rename and selection passed');
+
+    const outline = '# Tasks\n## Work\n- [ ] Planning\n  - [ ] Prepare agenda\n' +
+        '- Client projects\n  + Research\n    - [ ] Review notes\n      * Bring previous results\n' +
+        '  - Implementation\n    - [ ] Draft outline\n- - -\n## Notes\n- Keep this reference\n';
+    write(outline);
+    await until(() => ext._file.read().raw === outline && !ext._file.pending,
+        'The outline fixture did not reach the panel');
+    const expected = ['Planning', 'Prepare agenda', 'Client projects', 'Research',
+        'Review notes', 'Bring previous results', 'Implementation', 'Draft outline'];
+    const outlineLabels = () => actors(content).filter(actor => actor instanceof St.Label &&
+        expected.includes(actor.text));
+    assert(outlineLabels().map(({text}) => text).join('|') === expected.join('|'),
+        'All must show plain bullets and checkboxes together in Markdown order');
+    click(rail, 'Category: Work');
+    await until(() => outlineLabels().length === expected.length &&
+        outlineLabels().every(label => label.has_allocation()), 'The outline rows were not laid out');
+    assert(outlineLabels().map(({text}) => text).join('|') === expected.join('|') &&
+        rows().length === 4, 'A category lost its outline or counted bullets as tasks');
+    const x = new Map(outlineLabels().map(label => [label.text, label.get_transformed_position()[0]]));
+    assert(x.get('Client projects') < x.get('Research') && x.get('Research') < x.get('Review notes') &&
+        x.get('Review notes') < x.get('Bring previous results') &&
+        x.get('Research') === x.get('Implementation'),
+    'Plain and checkbox descendants must share the same visual indentation scale');
+    const dragFixture = '# Tasks\n## Work\n- [ ] First\n- [ ] Second\n  - Nested note\n';
+    write(dragFixture);
+    await until(() => rows().length === 2 && actors(content).some(actor =>
+        actor.text === 'Nested note' && actor.has_allocation()), 'The drag fixture did not render');
+    const [from, to] = rows();
+    const note = ext._contentSection.box.get_children().find(actor =>
+        actors(actor).some(child => child.text === 'Nested note'));
+    ext._dnd.onDragBegin(from._todoIndex, 'Work', ext._file.read());
+    try {
+        ext._dnd.onDragMotion({targetActor: to});
+        const [, expectedY] = note.get_transformed_position();
+        assert(ext._dropLine.visible && Math.abs(ext._dropLine.y - expectedY - note.height) < 1,
+            'The insertion line appeared before the target task’s nested bullet');
+    } finally {
+        ext._dnd.onDragEnd();
+    }
+    write(outline);
+    await until(() => ext._file.read().raw === outline && !ext._file.pending,
+        'The outline fixture did not return');
+    click(rail, 'Category: Notes');
+    assert(actors(content).some(actor => actor.text === 'Keep this reference') && rows().length === 0 &&
+        read() === outline, 'A category containing only plain bullets must still render its list');
+    console.log('Saved views test: plain bullets and checkbox descendants retain their outline');
+
 }
 
 export function init() {

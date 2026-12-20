@@ -140,8 +140,10 @@ export class DragDrop {
         }
         const below = target.index > drag.index;
         const rendered = this._ext._contentSection.box.get_children();
-        const anchor = below ? rendered.findLast(candidate =>
-            candidate._todoIndex >= target.index && candidate._todoIndex < target.end) ?? row : row;
+        const anchor = below ? rendered.findLast(candidate => {
+            const index = candidate._todoIndex ?? candidate._todoBulletIndex;
+            return index >= target.index && index < target.end;
+        }) ?? row : row;
         const [x, y] = anchor.get_transformed_position();
         this._ext._dropLine.set_width(anchor.get_width());
         this._ext._dropLine.set_position(x, below ? y + anchor.get_height() : y);
