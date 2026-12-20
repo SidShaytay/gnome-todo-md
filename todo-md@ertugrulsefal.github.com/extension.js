@@ -272,14 +272,24 @@ export default class TodoExtension extends Extension {
             this._reloadSettingsSignal = null;
         }
         this._reloadSettings = null;
-        this._codeReload?.destroy();
-        this._codeReload = null;
-        this._activeWidget?._disableWidget();
-        this._activeWidget = null;
-        this._reloadOwner = null;
+        this._codeReload?.setEnabled(false);
+        try {
+            if (this._activeWidget !== this) {
+                this._activeWidget?._disableWidget();
+            }
+            this._disableWidget();
+        } finally {
+            this._codeReload?.destroy();
+            this._codeReload = null;
+            this._activeWidget = null;
+            this._reloadOwner = null;
+        }
     }
 
     _disableWidget() {
+        if (!this._settings && !this._indicator) {
+            return;
+        }
         this._file?.destroy();
         this._file = null;
         this._notifications?.destroy();
@@ -364,6 +374,9 @@ export default class TodoExtension extends Extension {
         this._sidebar = null;
         this._menu = null;
         this._tasks = null;
+        this._rowFactory = null;
+        this._panel = null;
+        this._dnd = null;
         this._settings = null;
     }
 
