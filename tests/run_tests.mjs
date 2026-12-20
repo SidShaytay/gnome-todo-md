@@ -163,6 +163,18 @@ function testDeleteTask() {
     const oob = Storage.deleteTask(base, 99);
     record('deleteTask: out-of-range is no-op',
         oob === base, '');
+
+    for (const separator of ['\n', '\r\n']) {
+        const ending = separator === '\r\n' ? 'CRLF' : 'LF';
+        const kept = ['# Title', '## Work', '', 'Keep this note  '].join(separator);
+        const input = kept + separator + '- [ ] Last task';
+        record(`deleteTask: unterminated ${ending} retains unrelated bytes`,
+            Storage.deleteTask(input, 4) === kept, JSON.stringify(Storage.deleteTask(input, 4)));
+        record(`deleteTask: terminated ${ending} keeps the last newline`,
+            Storage.deleteTask(input + separator, 4) === kept + separator, '');
+    }
+    record('deleteTask: the only task still produces an empty document for the caller',
+        Storage.deleteTask('- [ ] Only task', 0) === '', '');
 }
 
 // ---- editTask ------------------------------------------------------------

@@ -263,6 +263,18 @@ async function testEditors(ext, keyboard) {
     button(ext._indicator.menu.box, 'Confirm delete task').emit('clicked', 1);
     await until(() => read() === '\n', 'Deleting the last future task failed');
     check('repeat setup with a companion start date and deletion without a final newline');
+
+    const crlf = '# Tasks\r\n## Test\r\nKeep this note\r\n- [ ] Final';
+    write(crlf);
+    await until(() => row(ext, 3) && labels(row(ext, 3)).includes('Final'),
+        'The unterminated CRLF fixture was not read');
+    button(row(ext, 3), 'Task actions').emit('clicked', 1);
+    button(ext._indicator.menu.box, 'Delete Task').emit('clicked', 1);
+    button(ext._indicator.menu.box, 'Confirm delete task').emit('clicked', 1);
+    await until(() => read() === '# Tasks\r\n## Test\r\nKeep this note',
+        'Deleting the final CRLF task changed a retained line ending');
+    check('last-task deletion preserves an unterminated CRLF document');
+
 }
 
 async function testNotifications(ext, manager) {
