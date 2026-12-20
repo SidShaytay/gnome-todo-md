@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to build the release from
+        description: Existing tag that includes the packaged Shell tests
         required: true
       dry_run:
         description: Build and verify only; do not publish a release
@@ -51,6 +51,57 @@ jobs:
       - name: EGO gate (Shexli)
         run: bash tools/ego-gate.sh --install
 
+  shell-tests:
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install headless GNOME Shell and package tools
+        run: |
+          dnf -y install --setopt=install_weak_deps=False git gnome-shell dbus-daemon glib2 \
+            mesa-dri-drivers xorg-x11-server-Xwayland diffutils ripgrep zip unzip
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+
+      - name: Build and test the extension ZIP
+        run: |
+          # Give Shell a private bus for system-service lookups in the container.
+          export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/todo-md-system-bus
+          dbus-daemon --session --address="$DBUS_SYSTEM_BUS_ADDRESS" --fork --nopidfile
+          bash tools/make-package.sh
+          packages=(dist/todo-md@ertugrulsefal.github.com-*.zip)
+          if [[ ${#packages[@]} -ne 1 || ! -f "${packages[0]}" ]]; then
+            echo '::error::Expected exactly one extension ZIP'
+            exit 1
+          fi
+          bash tests/saved-views.sh regression "${packages[0]}" 2>&1 | tee /tmp/todo-md-regression.log
+          bash tests/saved-views.sh panel "${packages[0]}" 2>&1 | tee /tmp/todo-md-panel.log
+
+      - name: Save Shell logs on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shell-test-logs
+          path: /tmp/todo-md-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Save the tested ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-extension
+          path: dist/todo-md@ertugrulsefal.github.com-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
   # A tag push publishes the installable release: the versioned zip (what the
   # EGO upload and the release page list) and todo-md.zip, the version-less name
   # the README's one-command install downloads. Asset content must equal the tag,
@@ -58,7 +109,7 @@ jobs:
   # workflow_dispatch re-runs the job on an existing tag; dry_run defaults to
   # true so the pipeline can be verified without touching a published release.
   release:
-    needs: tests
+    needs: [tests, shell-tests]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
@@ -68,9 +119,6 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.sha }}
           persist-credentials: false
-
-      - name: Install zip
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip
 
       - name: Check the tag against metadata
         env:
@@ -86,8 +134,11 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "tag $TAG == version-name $VERSION"
 
-      - name: Build the package
-        run: bash tools/make-package.sh
+      - name: Download the tested ZIP
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tested-extension
+          path: dist
 
       - name: Add the version-less copy
         run: cp "dist/todo-md@ertugrulsefal.github.com-$VERSION.zip" dist/todo-md.zip
