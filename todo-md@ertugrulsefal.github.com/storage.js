@@ -415,6 +415,10 @@ export function deleteTask(content, index) {
     }
 
     lines.splice(index, 1);
+    if (index > 0 && index === lines.length && !content.endsWith('\n')) {
+        // The CR belonged to the separator before the deleted final line.
+        lines[index - 1] = lines[index - 1].replace(/\r$/, '');
+    }
     return lines.join('\n');
 }
 
