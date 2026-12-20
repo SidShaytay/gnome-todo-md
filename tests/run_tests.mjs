@@ -1074,7 +1074,8 @@ function testStaticChecks() {
         && idleLine !== -1
         && uiLines.slice(idleLine, idleLine + 8)
             .some(line => line.includes('this._openIdleId = 0;'))
-        && /disable\(\)\s*\{[\s\S]{0,900}?GLib\.Source\.remove\(this\._openIdleId\)/.test(ui),
+        && /disable\(\)\s*\{[\s\S]{0,900}?this\._disableWidget\(\)/.test(ui)
+        && /_disableWidget\(\)\s*\{[\s\S]{0,900}?GLib\.Source\.remove\(this\._openIdleId\)/.test(ui),
         'store the GLib.idle_add source id and remove it in disable() — every '
         + 'main loop source must be removable when the extension is turned off');
 

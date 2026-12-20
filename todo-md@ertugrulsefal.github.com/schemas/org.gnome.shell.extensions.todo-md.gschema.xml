@@ -48,6 +48,11 @@
         area scrolls when its content exceeds this height.
       </description>
     </key>
+    <key name="developer-live-reload" type="b">
+      <default>false</default>
+      <summary>Reload local JavaScript while developing Todo MD</summary>
+      <description>Watch the installed extension directory and reload widget JavaScript after edits when no tasks are being edited or saved.</description>
+    </key>
     <key name="notification-watermarks" type="a{ss}">
       <default>@a{ss} {}</default>
       <summary>Last handled reminder occurrences</summary>

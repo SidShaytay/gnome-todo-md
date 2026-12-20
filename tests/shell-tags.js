@@ -139,6 +139,7 @@ async function testTags() {
 
     await testEditors(ext, keyboard);
     await testNotifications(ext, manager);
+    await testWidgetReload(ext, manager);
 }
 
 async function testEditors(ext, keyboard) {
@@ -362,6 +363,102 @@ async function testNotifications(ext, manager) {
     } finally {
         Date.now = now;
     }
+}
+
+async function testWidgetReload(ext, manager) {
+    const settings = ext._settings;
+    assert(settings.settings_schema.has_key('developer-live-reload'),
+        'Todo MD has no in-product JavaScript reload option');
+    const source = Gio.File.new_for_path(ext.path).get_child('rowFactory.js');
+    const startup = Gio.File.new_for_path(ext.path).get_child('extension.js');
+    const readSource = file => new TextDecoder().decode(file.load_contents(null)[1]);
+    const base = readSource(source);
+    const startupBase = readSource(startup);
+    const writeSource = (file, text) => file.replace_contents(new TextEncoder().encode(text),
+        null, false, Gio.FileCreateFlags.NONE, null);
+    const modify = text => writeSource(source, text);
+    const startupWithBrokenTeardown = startupBase.replace('    _disableWidget() {',
+        '    _disableWidget() {\n        throw new Error("Reload fixture teardown failure");');
+    const fixture = '# Reload test\n## Work\n- [ ] Preserve task bytes\n';
+    write(fixture);
+    await until(() => ext._file?.read().raw === fixture && !ext._file.pending,
+        'The reload test fixture was not read');
+    const menu = ext._indicator.menu;
+    try {
+        assert(!button(menu.box, 'Reload Todo MD')?.visible, 'Developer reload is visible by default');
+        settings.set_boolean('developer-live-reload', true);
+        menu.open(false);
+        await until(() => button(menu.box, 'Reload Todo MD')?.mapped,
+            'The widget did not expose its reload action');
+        modify(base + '\nglobalThis.todoMdReloadTest = 1;\n');
+        await sleep(800);
+        assert(!globalThis.todoMdReloadTest && ext._indicator.menu === menu,
+            'Automatic reload interrupted the open menu');
+        menu.close(false);
+        await until(() => globalThis.todoMdReloadTest === 1 &&
+            ext._activeWidget?._file?.read().raw === fixture, 'Closing the menu did not reload changed source');
+
+        const first = ext._activeWidget;
+        modify(base + '\nexport const = invalid;\n');
+        await until(() => ext._codeReload?.failed, 'A broken build did not report a reload failure');
+        assert(ext._activeWidget === first && first._indicator && read() === fixture,
+            'A syntax error removed the previous widget or changed Markdown');
+
+        writeSource(startup, startupWithBrokenTeardown.replace('        // GNOME Shell does not show an empty popup menu',
+            '        throw new Error("Reload fixture startup failure");\n' +
+            '        // GNOME Shell does not show an empty popup menu'));
+        modify(base + '\nglobalThis.todoMdReloadTest = -1;\n');
+        await until(() => globalThis.todoMdReloadTest === -1 && ext._codeReload?.failed,
+            'A failed widget startup did not report a reload failure');
+        assert(ext._activeWidget === first && first._indicator && read() === fixture,
+            'A failed widget startup did not restore the last working widget');
+
+        first._indicator.menu.open(false);
+        await until(() => button(first._indicator.menu.box, 'Add task')?.reactive,
+            'The restored widget did not accept editing');
+        button(first._indicator.menu.box, 'Add task').emit('clicked', 1);
+        await until(() => first._management.actor && entry(first._management.actor, 'Task title'), 'The draft did not open');
+        entry(first._management.actor, 'Task title').set_text('Unsaved reload fixture');
+        first._indicator.menu.close(false);
+        writeSource(startup, startupWithBrokenTeardown);
+        modify(base + '\nglobalThis.todoMdReloadTest = 2;\n');
+        await sleep(750);
+        assert(globalThis.todoMdReloadTest === -1 && first._tasks.hasDraft && read() === fixture,
+            'Automatic reload discarded a paused draft');
+        first._indicator.menu.open(false);
+        await until(() => button(first._indicator.menu.box, 'Resume draft')?.reactive,
+            'The restored panel did not offer to resume its draft');
+        button(first._indicator.menu.box, 'Resume draft').emit('clicked', 1);
+        await until(() => first._management.actor && entry(first._management.actor, 'Task title'), 'The paused draft did not reopen');
+        assert(entry(first._management.actor, 'Task title').get_text() === 'Unsaved reload fixture',
+            'The paused draft lost its text');
+        button(first._management.actor, 'Cancel').emit('clicked', 1);
+        button(first._management.actor, 'Discard draft').emit('clicked', 1);
+        first._indicator.menu.close(false);
+        await until(() => globalThis.todoMdReloadTest === 2 && ext._activeWidget !== first &&
+            ext._activeWidget._file?.read().raw === fixture, 'A repaired build did not recover');
+        const replacement = ext._activeWidget;
+        replacement._indicator.menu.open(false);
+        await until(() => !replacement._file.pending && button(replacement._indicator.menu.box,
+            'Reload Todo MD')?.mapped, 'The reload button disappeared from the new widget');
+        writeSource(startup, startupBase);
+        button(replacement._indicator.menu.box, 'Reload Todo MD').emit('clicked', 1);
+        await until(() => ext._activeWidget !== replacement && ext._activeWidget?._indicator,
+            'The in-widget button did not recover from the running build’s broken teardown');
+        assert(!replacement._indicator, 'Reload leaked the previous widget’s panel indicator');
+        const clicked = ext._activeWidget;
+        assert(manager.disableExtension(UUID), 'The extension rejected disable after hot reload');
+        await until(() => !clicked._indicator, 'Disabling retained the reloaded widget');
+        assert(manager.enableExtension(UUID), 'The extension did not re-enable after live reload');
+        await until(() => ext._activeWidget !== ext && ext._activeWidget?._file?.read().raw === fixture,
+            'Re-enabling did not restore the newest widget');
+    } finally {
+        settings.set_boolean('developer-live-reload', false);
+        writeSource(startup, startupBase);
+        modify(base);
+        delete globalThis.todoMdReloadTest;
+    }
+    check('in-widget hot reload preserves drafts and Markdown, and rolls back failed builds');
 }
 
 export function init() {
