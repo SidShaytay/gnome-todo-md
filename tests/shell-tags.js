@@ -329,17 +329,18 @@ async function testNotifications(ext, manager) {
 
     const now = Date.now;
     const boundary = new Date('2091-03-04T09:00:00').getTime();
-    const clockStart = GLib.get_monotonic_time();
-    Date.now = () => boundary - 1200 + Math.floor((GLib.get_monotonic_time() - clockStart) / 1000);
+    let simulatedNow = boundary - 1200;
+    Date.now = () => simulatedNow;
     try {
         write('- [ ] Simultaneous @start(2091-03-04) @due(2091-03-04 at 10:00) ' +
             '@notify(from=start,time=09:00,every=1d & before=due,offset=1h)\n' +
             '- [ ] Missing due @notify(before=due,offset=1h & on=2091-03-04 at 09:00)\n');
-        await until(() => ext._file.read().raw.includes('Simultaneous'),
-            'The timed reminder fixture was not read');
-        assert(!ext._notifications._source && ext._notifications._timer > 0,
+        await until(() => ext._file.read().raw.includes('Simultaneous') &&
+            ext._notifications._timer > 0, 'The timed reminder was not scheduled');
+        assert(!ext._notifications._source,
             'The fixture notified before reaching the simulated minute');
         assert(/valid due date/i.test(labels(row(ext, 1))), 'Missing due did not warn in the menu');
+        simulatedNow = boundary;
         await until(() => ext._notifications._source?.count === 2,
             'The timer did not deliver one notification per task with a valid rule');
         const delivered = ext._notifications._source.notifications.map(notification => notification.body);
