@@ -183,8 +183,8 @@ async function testPanel() {
     console.log('Saved views test: group boundaries, panel editors, category rename and selection passed');
 
     const outline = '# Tasks\n## Work\n- [ ] Planning\n  - [ ] Prepare agenda\n' +
-        '- Client projects\n  - Research\n    - [ ] Review notes\n      - Bring previous results\n' +
-        '  - Implementation\n    - [ ] Draft outline\n## Notes\n- Keep this reference\n';
+        '- Client projects\n  + Research\n    - [ ] Review notes\n      * Bring previous results\n' +
+        '  - Implementation\n    - [ ] Draft outline\n- - -\n## Notes\n- Keep this reference\n';
     write(outline);
     await until(() => ext._file.read().raw === outline && !ext._file.pending,
         'The outline fixture did not reach the panel');
@@ -204,6 +204,25 @@ async function testPanel() {
         x.get('Review notes') < x.get('Bring previous results') &&
         x.get('Research') === x.get('Implementation'),
     'Plain and checkbox descendants must share the same visual indentation scale');
+    const dragFixture = '# Tasks\n## Work\n- [ ] First\n- [ ] Second\n  - Nested note\n';
+    write(dragFixture);
+    await until(() => rows().length === 2 && actors(content).some(actor =>
+        actor.text === 'Nested note' && actor.has_allocation()), 'The drag fixture did not render');
+    const [from, to] = rows();
+    const note = ext._contentSection.box.get_children().find(actor =>
+        actors(actor).some(child => child.text === 'Nested note'));
+    ext._dnd.onDragBegin(from._todoIndex, 'Work', ext._file.read());
+    try {
+        ext._dnd.onDragMotion({targetActor: to});
+        const [, expectedY] = note.get_transformed_position();
+        assert(ext._dropLine.visible && Math.abs(ext._dropLine.y - expectedY - note.height) < 1,
+            'The insertion line appeared before the target task’s nested bullet');
+    } finally {
+        ext._dnd.onDragEnd();
+    }
+    write(outline);
+    await until(() => ext._file.read().raw === outline && !ext._file.pending,
+        'The outline fixture did not return');
     click(rail, 'Category: Notes');
     assert(actors(content).some(actor => actor.text === 'Keep this reference') && rows().length === 0 &&
         read() === outline, 'A category containing only plain bullets must still render its list');

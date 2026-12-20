@@ -238,7 +238,7 @@ export function parseDocument(content) {
             if (doc.title === null && current === null) {
                 doc.title = line;
             } else {
-                ensureCategory().items.push({type: 'extra', raw: line});
+                ensureCategory().items.push({type: 'extra', raw: line, index: i});
             }
             continue;
         }
@@ -253,7 +253,7 @@ export function parseDocument(content) {
             continue;
         }
 
-        ensureCategory().items.push({type: 'extra', raw: line});
+        ensureCategory().items.push({type: 'extra', raw: line, index: i});
     }
 
     // A fallback category holding only blank lines is layout: keep it as `preamble`, emitted right after the title.
@@ -286,7 +286,7 @@ export function renderSections(doc) {
                 return [];
             }
             const [, indent, text] = bullet;
-            return [{type: 'bullet', indent, text}];
+            return [{type: 'bullet', indent, text, index: item.index}];
         });
         return {name: category.name, tasks: categoryTasks(category), rows};
     });

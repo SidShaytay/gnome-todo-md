@@ -98,7 +98,7 @@ export class RowFactory {
         this._onDrop = onDrop;
     }
 
-    makeBulletRow({text, indent}) {
+    makeBulletRow({text, indent, index}) {
         const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false,
             reactive: false, hover: false});
         const line = new St.BoxLayout({style_class: 'todo-task-first-line', x_expand: true});
@@ -109,6 +109,7 @@ export class RowFactory {
         label.set_y_align(Clutter.ActorAlign.CENTER);
         line.add_child(marker);
         line.add_child(label);
+        row._todoBulletIndex = index;
         row.accessible_role = Atk.Role.LIST_ITEM;
         row.label_actor = label;
         row.add_child(line);
