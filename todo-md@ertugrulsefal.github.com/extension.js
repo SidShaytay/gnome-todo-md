@@ -58,8 +58,9 @@ export default class TodoExtension extends Extension {
     }
 
     _canReplacePanel() {
-        return this._indicator && !this._tasks.hasDraft && !this._management.actor &&
-            !this._dragging && !this._file.pending && !this._file.saving;
+        return this._indicator && this._file && this._tasks && this._management &&
+            !this._tasks.hasDraft && !this._management.actor && !this._dragging &&
+            !this._file.pending && !this._file.saving;
     }
 
     _canReload() {
@@ -76,17 +77,39 @@ export default class TodoExtension extends Extension {
             throw new Error('The updated widget is incompatible with the running extension loader');
         }
         candidate._reloadOwner = this;
-        outgoing._disableWidget();
         try {
+            this._stopWidget(outgoing);
             candidate._enableWidget();
             this._activeWidget = candidate;
         } catch (error) {
             try {
-                candidate._disableWidget();
+                this._stopWidget(candidate);
             } finally {
                 outgoing._enableWidget();
             }
             throw error;
+        }
+    }
+
+    _stopWidget(widget) {
+        const indicator = widget._indicator;
+        try {
+            widget._disableWidget();
+        } catch (error) {
+            console.warn(`Todo MD widget teardown failed: ${error.message}`);
+            if (widget._disableWidget !== this._disableWidget) {
+                // A working loader can still clean up a build with a broken teardown method.
+                try {
+                    this._disableWidget.call(widget);
+                } catch (fallbackError) {
+                    console.warn(`Todo MD fallback teardown failed: ${fallbackError.message}`);
+                }
+            }
+        } finally {
+            if (indicator && Main.panel.statusArea[this.uuid] === indicator) {
+                indicator.destroy();
+                widget._indicator = null;
+            }
         }
     }
 
@@ -274,8 +297,8 @@ export default class TodoExtension extends Extension {
         this._reloadSettings = null;
         this._codeReload?.setEnabled(false);
         try {
-            if (this._activeWidget !== this) {
-                this._activeWidget?._disableWidget();
+            if (this._activeWidget && this._activeWidget !== this) {
+                this._stopWidget(this._activeWidget);
             }
             this._disableWidget();
         } finally {

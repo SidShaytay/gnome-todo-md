@@ -88,8 +88,14 @@ export class LiveReload {
         const generation = ++this._generation;
         this._clearTimer();
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, DEBOUNCE_MS, () => {
-            if (this._loading || !this._ready()) {
-                return GLib.SOURCE_CONTINUE;
+            try {
+                if (this._loading || !this._ready()) {
+                    return GLib.SOURCE_CONTINUE;
+                }
+            } catch (error) {
+                this._timer = 0;
+                this._reportFailure(error);
+                return GLib.SOURCE_REMOVE;
             }
             this._timer = 0;
             this._reload(generation);
@@ -126,8 +132,7 @@ export class LiveReload {
             this.failed = false;
         } catch (error) {
             if (generation === this._generation) {
-                this.failed = true;
-                console.warn(`Todo MD could not reload its JavaScript: ${error.message}`);
+                this._reportFailure(error);
             }
         } finally {
             this._loading = false;
@@ -139,6 +144,11 @@ export class LiveReload {
                 }
             }
         }
+    }
+
+    _reportFailure(error) {
+        this.failed = true;
+        console.warn(`Todo MD could not reload its JavaScript: ${error.message}`);
     }
 
     destroy() {
