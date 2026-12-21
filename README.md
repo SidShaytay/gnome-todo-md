@@ -34,8 +34,8 @@ file is missing. To use an existing UTF-8 Markdown file, choose it in
   A `## Work` heading starts a category. Edit the file in another editor
   and the panel picks up the changes.
 - **Local storage.** The extension reads the configured file and stores its
-  settings in GNOME. It makes no network requests and uses no clipboard or
-  subprocesses.
+  settings in GNOME. The Copy and Paste task actions use the system clipboard.
+  The extension makes no network requests or subprocess calls.
 - **Flexible organization.** Reorder tasks and categories in the panel.
   Saved filters let you see the same tasks in different orders without
   reorganizing the file.
@@ -269,6 +269,9 @@ change across Shell releases, so compatibility checks are part of release
 verification.
 
 ## Development
+
+Start with the [architecture guide](docs/architecture.md) for the runtime
+entry points, data flow, and where to make and test changes.
 
 ```bash
 # Automated checks (GJS, no running GNOME Shell needed)
