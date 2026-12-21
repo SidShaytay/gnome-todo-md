@@ -130,7 +130,7 @@ export class TodoFile {
         if (!result.ok) {
             return result.conflict ? 'conflict' : 'failed';
         }
-        this._raw = updated;
+        this._raw = result.raw;
         this._bytes = result.bytes;
         this._readOk = true;
         this._cancelRead();

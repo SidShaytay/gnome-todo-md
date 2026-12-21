@@ -248,7 +248,13 @@ async function testPanel() {
         control(rail, 'Category: Work')?.mapped, 'Switching back did not render the first file');
     assert(control(rail, 'Category: Work').get_style()?.includes('#e01b24') &&
         categoryColors().Personal === '#3584e4', 'Switching back lost a category color');
-    console.log('Saved views test: switching Markdown files preserves both category colors');
+    const withoutWork = outline.replace('## Work\n', '');
+    write(withoutWork);
+    await until(() => ext._file.read().raw === withoutWork && !ext._file.pending &&
+        !control(rail, 'Category: Work'), 'The external heading removal did not reach the panel');
+    assert(categoryColors().Work === '#e01b24' && categoryColors().Personal === '#3584e4',
+        'An external heading removal changed category colors');
+    console.log('Saved views test: file switches and external heading removal preserve category colors');
 
 }
 

@@ -1104,7 +1104,10 @@ export function replaceTodo(path, content, expectedEtag = null, bom = false) {
     try {
         const [ok, etag] = file.replace_contents(bytes, expectedEtag,
             false, Gio.FileCreateFlags.NONE, null);
-        return {ok, etag, bytes};
+        // An edit can move a U+FEFF from inside the document to byte zero.
+        // The next read treats that character as the signature.
+        const raw = !bom && content.startsWith('\uFEFF') ? content.slice(1) : content;
+        return {ok, etag, bytes, raw};
     } catch (e) {
         if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG)) {
             return {ok: false, conflict: true};

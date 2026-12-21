@@ -54,8 +54,8 @@ file is missing. To use an existing UTF-8 Markdown file, choose it in
   free color dialog and a quick-palette menu with a `None` entry. Both write the
   same setting and changes apply to the menu instantly. Colors are stored by
   category name and shared by all todo files, so they survive switching files or
-  removing a heading in another editor. Deleting a category in the panel removes
-  its color.
+  removing a heading in another editor. Setting, clearing, renaming or deleting
+  a category in the panel also affects its color entry for other files.
 - **Quick add**. `Add task` opens the task form. A category view preselects that
   category. If there is only one destination, it is selected automatically.
   Otherwise, choose a destination in `All` or a saved filter.
@@ -246,7 +246,7 @@ editor does not produce a whole-file diff.
 
 A UTF-8 byte order mark (BOM), the invisible signature some Windows editors put
 at the start of a file, is also kept. Todo MD ignores it when reading the first
-line and writes it back on save. It never adds one to a file that has none.
+line and preserves its bytes on save.
 
 ## Data & privacy
 

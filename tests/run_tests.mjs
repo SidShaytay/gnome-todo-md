@@ -2759,6 +2759,16 @@ async function testFileSyncUtf8Bom() {
                 file.load_contents(null)[1].join() === bytes.join(), '');
         }
 
+        put('- [ ] remove me\n' + bom + content);
+        const beforeDeletion = await load();
+        const afterDeletion = Storage.deleteTask(beforeDeletion.raw, 0);
+        const deletion = await todo.commitDraft(afterDeletion, beforeDeletion);
+        const afterFirstSave = todo.read();
+        const followUp = await todo.commitDraft(Storage.toggleTask(afterFirstSave.raw, 0), afterFirstSave);
+        record('BOM: deleting the first line and immediately editing keeps a single signature',
+            deletion === 'saved' && afterFirstSave.raw === content && followUp === 'saved' &&
+            matchesBytes(bom + updated), '');
+
         put(bom + bom + '- note\n- [ ] first\n');
         const withLeadingContent = await load();
         record('BOM: a second leading U+FEFF remains document content',
