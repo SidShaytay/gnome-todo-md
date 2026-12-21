@@ -228,6 +228,34 @@ async function testPanel() {
         read() === outline, 'A category containing only plain bullets must still render its list');
     console.log('Saved views test: plain bullets and checkbox descendants retain their outline');
 
+    const categoryColors = () => ext._settings.get_value('category-colors').recursiveUnpack();
+    const path = GLib.build_filenamev([GLib.get_home_dir(), 'second-todo.md']);
+    const alternate = '## Personal\n- [ ] Alternate task\n';
+    write(alternate, path);
+    ext._settings.set_value('category-colors', new GLib.Variant('a{ss}', {Work: '#e01b24'}));
+    assert(control(rail, 'Category: Work').get_style()?.includes('#e01b24'),
+        'The first file did not show its color');
+    ext._settings.set_string('todo-file-path', path);
+    await until(() => ext._file.read().raw === alternate && !ext._file.pending &&
+        control(rail, 'Category: Personal')?.mapped, 'Switching to the second file did not render it');
+    assert(categoryColors().Work === '#e01b24', 'Opening a different file discarded the first file’s color');
+    ext._settings.set_value('category-colors', new GLib.Variant('a{ss}',
+        {...categoryColors(), Personal: '#3584e4'}));
+    assert(control(rail, 'Category: Personal').get_style()?.includes('#3584e4'),
+        'The second file did not show its color');
+    ext._settings.set_string('todo-file-path', '');
+    await until(() => ext._file.read().raw === outline && !ext._file.pending &&
+        control(rail, 'Category: Work')?.mapped, 'Switching back did not render the first file');
+    assert(control(rail, 'Category: Work').get_style()?.includes('#e01b24') &&
+        categoryColors().Personal === '#3584e4', 'Switching back lost a category color');
+    const withoutWork = outline.replace('## Work\n', '');
+    write(withoutWork);
+    await until(() => ext._file.read().raw === withoutWork && !ext._file.pending &&
+        !control(rail, 'Category: Work'), 'The external heading removal did not reach the panel');
+    assert(categoryColors().Work === '#e01b24' && categoryColors().Personal === '#3584e4',
+        'An external heading removal changed category colors');
+    console.log('Saved views test: file switches and external heading removal preserve category colors');
+
 }
 
 export function init() {

@@ -75,20 +75,6 @@ export function nextCategoryColor(existingCategoryCount) {
             % CATEGORY_PALETTE.length];
 }
 
-export function pruneCategoryColors(colors, validNames) {
-    const keys = Object.keys(colors || {});
-    if (keys.every(key => validNames.includes(key))) {
-        return colors;
-    }
-    const pruned = {};
-    for (const key of keys) {
-        if (validNames.includes(key)) {
-            pruned[key] = colors[key];
-        }
-    }
-    return pruned;
-}
-
 export function moveCategoryColor(colors, fromName, toName) {
     if (!colors
         || !Object.prototype.hasOwnProperty.call(colors, fromName)
@@ -296,20 +282,12 @@ export function renderSections(doc) {
     return sections;
 }
 
-// Whether the document names no category at all. Deliberately not asked of renderSections():
-// pruning must keep seeing the fallback.
+// Whether the document names no category at all. Deliberately not asked of renderSections(),
+// which synthesizes a fallback section.
 export function hasNoCategories(doc) {
     return doc.categories.length === 0;
 }
 
-// The colour map as it should be stored after reading `doc`.
-export function prunedColorsForDocument(colors, doc) {
-    const hasHeading = doc.categories.some(category => !category.implicit);
-    if (!hasHeading) {
-        return colors;
-    }
-    return pruneCategoryColors(colors, renderSections(doc).map(s => s.name));
-}
 export function serializeDocument(doc) {
     const lines = [];
 
@@ -346,15 +324,26 @@ export function serializeDocument(doc) {
     return lines.join(eol) + eol;
 }
 
+// The first UTF-8 signature is encoding metadata. Any further leading U+FEFF is content.
+// TextDecoder implementations differ on a leading BOM, so none is ever passed to it.
+export function decodeTodo(bytes, {fatal = true} = {}) {
+    let start = 0;
+    while (bytes[start] === 0xef && bytes[start + 1] === 0xbb && bytes[start + 2] === 0xbf) {
+        start += 3;
+    }
+    const text = new TextDecoder('utf-8', {fatal}).decode(bytes.subarray(start));
+    return {raw: '\uFEFF'.repeat(Math.max(0, start / 3 - 1)) + text, bom: start > 0};
+}
+
 export function readTodoAsync(path, callback, cancellable = null) {
     const file = Gio.File.new_for_path(path);
     file.load_contents_async(cancellable, (source, result) => {
-        let content, bytes, etag;
+        let content, bom, bytes, etag;
         try {
             [, bytes, etag] = source.load_contents_finish(result);
             bytes ??= new Uint8Array();
             // A lossy decode would persist replacement characters on the next write.
-            content = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+            ({raw: content, bom} = decodeTodo(bytes));
             if (content.includes('\0')) {
                 throw new TypeError('Unexpected NUL in Markdown');
             }
@@ -363,7 +352,7 @@ export function readTodoAsync(path, callback, cancellable = null) {
             callback({raw: '', ok: false, missing});
             return;
         }
-        callback({raw: content, ok: true, bytes, etag});
+        callback({raw: content, ok: true, bytes, etag, bom});
     });
 }
 
@@ -1102,7 +1091,8 @@ export function writeTodo(path, content) {
     return replaceTodo(path, content).ok;
 }
 
-export function replaceTodo(path, content, expectedEtag = null) {
+// `bom` restores the signature that decodeTodo() removed. `bytes` is exactly what was written.
+export function replaceTodo(path, content, expectedEtag = null, bom = false) {
     // Reject undefined and empty content: GJS marshals an empty Uint8Array to NULL and the write is a silent no-op.
     if (content === undefined || content === '') {
         throw new Error('todo: writeTodo requires a non-empty content string');
@@ -1110,11 +1100,14 @@ export function replaceTodo(path, content, expectedEtag = null) {
 
     const file = Gio.File.new_for_path(path);
     // replace_contents expects a Uint8Array (guint8[]), which TextEncoder yields.
-    const bytes = new TextEncoder().encode(content);
+    const bytes = new TextEncoder().encode(bom ? `\uFEFF${content}` : content);
     try {
         const [ok, etag] = file.replace_contents(bytes, expectedEtag,
             false, Gio.FileCreateFlags.NONE, null);
-        return {ok, etag};
+        // An edit can move a U+FEFF from inside the document to byte zero.
+        // The next read treats that character as the signature.
+        const raw = !bom && content.startsWith('\uFEFF') ? content.slice(1) : content;
+        return {ok, etag, bytes, raw};
     } catch (e) {
         if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG)) {
             return {ok: false, conflict: true};

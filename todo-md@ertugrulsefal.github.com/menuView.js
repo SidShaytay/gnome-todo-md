@@ -492,15 +492,6 @@ export class MenuView {
         const sections = Storage.renderSections(doc);
         const emptyDocument = Storage.hasNoCategories(doc);
         const colors = this._ext._settings.get_value('category-colors').recursiveUnpack();
-        const colorsAreAuthoritative = todo.ok && !this._ext._file.pending;
-        const prunedColors = colorsAreAuthoritative
-            ? Storage.prunedColorsForDocument(colors, doc)
-            : colors;
-        // The successful write can refresh synchronously before the actors are detached.
-        if (colorsAreAuthoritative && prunedColors !== colors) {
-            this._ext._settings.set_value('category-colors',
-                GLib.Variant.new('a{ss}', prunedColors));
-        }
 
         const views = readSavedViews(this._ext._settings);
         const activeView = views.find(view => view.id === this._ext._activeViewId);
@@ -526,7 +517,7 @@ export class MenuView {
         const sidebar = this._ext._sidebar;
         sidebar.refill({
             sections: emptyDocument ? [] : sections,
-            colors: prunedColors,
+            colors,
             category: this._ext._activeCategory,
             filters: views,
             filterId: this._ext._activeViewId,
@@ -559,7 +550,7 @@ export class MenuView {
 
         // Row callbacks capture the document, including its path epoch. Date labels
         // can change at midnight even if the Markdown is unchanged.
-        const rowKey = JSON.stringify([this._ext._activeCategory, activeView, prunedColors,
+        const rowKey = JSON.stringify([this._ext._activeCategory, activeView, colors,
             this.width, Storage.localDateString()]);
         const reuse = todo.ok && !waiting && this._rows?.raw === todo.raw &&
             this._rows.epoch === todo.epoch && this._rows.key === rowKey;
@@ -590,7 +581,7 @@ export class MenuView {
         }
         this._rows = {raw: todo.raw, epoch: todo.epoch, key: rowKey};
         if (filteredRows) {
-            this._showSavedView(filteredRows, prunedColors, todo, focusTarget);
+            this._showSavedView(filteredRows, colors, todo, focusTarget);
             this._ext._management.lockTaskFocus();
             return;
         }
@@ -607,7 +598,7 @@ export class MenuView {
             });
             // Fixed ellipsize; a long name must not widen the menu.
             label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
-            const colorCss = Storage.categoryColorCss(section.name, prunedColors);
+            const colorCss = Storage.categoryColorCss(section.name, colors);
             const headerStyle
                 = `max-width: ${this.width}px;`;
             label.set_style(headerStyle + (colorCss || ''));
@@ -622,7 +613,7 @@ export class MenuView {
                     contentSection.addMenuItem(this._ext._rowFactory.makeBulletRow(item));
                     continue;
                 }
-                const taskRow = this._addTaskRow(item, section.name, prunedColors, todo);
+                const taskRow = this._addTaskRow(item, section.name, colors, todo);
                 if (item.index === focusTarget) {
                     focusRow = taskRow;
                 }

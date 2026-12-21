@@ -122,16 +122,16 @@ export class TodoFile {
             return 'failed';
         }
         // Keep validation and replacement close together. This is not a filesystem-wide lock.
-        return this._replace(path, updated, etag, notify);
+        return this._replace(path, updated, etag, fresh.bom, notify);
     }
 
-    _replace(path, updated, etag, notify) {
-        const result = Storage.replaceTodo(path, updated, etag);
+    _replace(path, updated, etag, bom, notify) {
+        const result = Storage.replaceTodo(path, updated, etag, bom);
         if (!result.ok) {
             return result.conflict ? 'conflict' : 'failed';
         }
-        this._raw = updated;
-        this._bytes = new TextEncoder().encode(updated);
+        this._raw = result.raw;
+        this._bytes = result.bytes;
         this._readOk = true;
         this._cancelRead();
         this._missing = false;
