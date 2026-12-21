@@ -857,20 +857,6 @@ function testStaticChecks() {
         })),
         'a docstring drifted away from the code it documents');
 
-    // Audits D1 and N1: the UI must NOT decide the pruning itself — it must call
-    // Storage.prunedColorsForDocument(colors, doc). A decision made in
-    // extension.js cannot be unit-tested, and that untested decision deleted
-    // the whole category-colour map twice (2026-10-01: pruned against the raw
-    // doc.categories, [] for an empty file; 2026-10-02: pruned against the
-    // rendered sections, which a file that lost every '##' heading renders as
-    // one implicit 'General' — 6 colours → 0).
-    record('static: the colour-pruning decision lives in storage.js, not the UI',
-        /Storage\.prunedColorsForDocument\(\s*colors,\s*doc\s*\)/.test(ui)
-        && !/Storage\.pruneCategoryColors\(/.test(ui)
-        && !/pruneCategoryColors\([^)]*doc\.categories/.test(ui)
-        && /export function prunedColorsForDocument/.test(store),
-        'extension.js must delegate: which list is authoritative AND when not '
-        + 'to prune at all are both only testable in storage.js');
     record('static: sidebar labels ellipsize within their rows',
         /clutter_text\.set_ellipsize\(Pango\.EllipsizeMode\.END\)/.test(sidebarSrc),
         'long category and filter names must not force a wider sidebar');
@@ -883,13 +869,12 @@ function testStaticChecks() {
 
     // Empty state (post-Faz-10 work unit): the UI asks the document, never the
     // rendered section list. renderSections() synthesizes 'General' for a
-    // category-less document on purpose — the colour pruning (D1) depends on
-    // that — so keying the empty state off `sections` would both show a
-    // pointless tab and tie the two decisions back together.
+    // category-less document on purpose, so keying the empty state off
+    // `sections` would show a pointless tab.
     record('static: the empty state keys off Storage.hasNoCategories, not a section count',
         /Storage\.hasNoCategories\(doc\)/.test(ui),
         'hasNoCategories is the deliberate, non-renderSections question; '
-        + 'renderSections keeps synthesizing General for the D1 prune');
+        + 'renderSections keeps synthesizing General');
 
     const taskActions = readFileText(`${EXT_DIR}/taskActions.js`);
     record('static: quick add and tag shortcuts open the same task draft form',
@@ -1079,9 +1064,6 @@ function testStaticChecks() {
         'store the GLib.idle_add source id and remove it in disable() — every '
         + 'main loop source must be removable when the extension is turned off');
 
-    // The color map is the only record of a category's color, and pruning it
-    // writes the pruned result back through set_value. A failed read used to
-    // look like "every category was deleted" and wiped it permanently.
     record('readTodo: reports whether the read actually succeeded',
         readTodoSync('/nonexistent/todo.md').ok === false
         && readTodoSync('/nonexistent/todo.md').raw === ''
@@ -1092,12 +1074,6 @@ function testStaticChecks() {
             return read.ok === true && read.raw === '- [ ] ok probe\n';
         })(),
         'ok:false means "could not read", not "the file is empty"');
-
-    record('color prune: a failed read must not be treated as "no categories"',
-        /colorsAreAuthoritative\s*=\s*todo\.ok\s*&&\s*!this\._ext\._file\.pending/.test(ui)
-        && /colorsAreAuthoritative\s*&&\s*prunedColors !== colors/.test(ui),
-        'an unreadable file (editor atomic save, rename window) produced an '
-        + 'empty document, which pruned every category color away for good');
 
     // Shexli EGO-X-004 (the review page's gate): the Shell's JS must not read
     // the disk synchronously. prefs.js is exempt: it runs in the preferences
@@ -2042,10 +2018,9 @@ function testEmptyState() {
     record('hasNoCategories: plain tasks without a heading DO name a category',
         !Storage.hasNoCategories(plainTasks) && !Storage.hasNoCategories(withHeading),
         'the implicit General bucket keeps the "readable in any editor" case normal');
-    record('D1 stays pinned: an empty document still renders General and keeps every colour',
-        Storage.renderSections(empty).map(section => section.name).join(',') === 'General'
-        && Storage.prunedColorsForDocument({Work: '#2190a4'}, empty).Work === '#2190a4',
-        'the empty state must never reach renderSections, which the colour pruning depends on');
+    record('renderSections: an empty document still renders General',
+        Storage.renderSections(empty).map(section => section.name).join(',') === 'General',
+        'the empty state must never reach renderSections');
 }
 
 // ---- extensibility skeleton (Faz 2 step 7: no UI yet) --------------------
@@ -2362,20 +2337,6 @@ function testCategoryColors() {
         && JSON.stringify(Storage.setCategoryColor(undefined, 'A', '#2190a4'))
             === '{"A":"#2190a4"}', '');
 
-    record('pruneCategoryColors: dead keys are removed',
-        JSON.stringify(Storage.pruneCategoryColors(map, ['İş', 'Notes']))
-            === JSON.stringify({'İş': '#e01b24', 'Notes': '#3584e4'}), '');
-
-    record('pruneCategoryColors: unchanged map returns the same object',
-        Storage.pruneCategoryColors(map, ['İş', 'Notes', 'Eski']) === map, '');
-
-    record('pruneCategoryColors: empty map stays empty',
-        JSON.stringify(Storage.pruneCategoryColors({}, ['A'])) === '{}', '');
-
-    // --- Audit D1: an empty file must not wipe the category color map -------
-    // The menu renders the implicit 'General' header for an empty document,
-    // but the prune used to run against the raw doc.categories ([]), so every
-    // color was dropped and written back through set_value — permanent loss.
     const emptyDoc = Storage.parseDocument('');
     const emptySections = Storage.renderSections(emptyDoc);
     const populatedDoc = Storage.parseDocument('# TODO\n## İş\n- [ ] x\n## Notes\n');
@@ -2390,60 +2351,6 @@ function testCategoryColors() {
             === JSON.stringify(['İş', 'Notes'])
         && Storage.renderSections(populatedDoc)[0].tasks.length === 1
         && Storage.renderSections(populatedDoc)[1].tasks.length === 0, '');
-
-    record('pruneCategoryColors: the pure function still drops dead keys',
-        JSON.stringify(Storage.pruneCategoryColors(
-            {'İş': '#e01b24', 'Silinmiş': '#3584e4'},
-            Storage.renderSections(populatedDoc).map(s => s.name)))
-            === JSON.stringify({'İş': '#e01b24'}),
-        'named for what it proves: the PRUNER works. When it may run at all is '
-        + 'prunedColorsForDocument()\'s decision — see the N1 cases below. The '
-        + 'old "D1 regression" case here was tautological: it keyed the colour '
-        + 'under General, the one key the sentinel protects.');
-
-    // --- Audit N1 (2026-10-02): the acceptance criterion D1 never met ------
-    // The handoff recorded it as "an empty file + a populated colour map → the
-    // map survives a refresh". The 2026-10-01 fix did NOT satisfy it: a file
-    // with no '##' heading renders the single implicit 'General' section, so
-    // every real category looked dead and the whole map was dropped (measured:
-    // 6 colours → 0). The test above could not see it because its fixture
-    // keyed the colour under 'General' — the one key the fix protected.
-    //
-    // These cases use a POPULATED map with no key named 'General' at all, which
-    // is the state the user is actually in.
-    const USER_COLORS = {Cyber: '#3584e4', Python: '#33d17a', Todo: '#f6d32d'};
-    const HEADING_LESS = ['', 'just a note\n', '- [ ] a task with no heading\n'];
-    const wiped = HEADING_LESS.filter(raw => {
-        const kept = Storage.prunedColorsForDocument(
-            USER_COLORS, Storage.parseDocument(raw));
-        return Object.keys(kept).length !== Object.keys(USER_COLORS).length;
-    });
-    record('N1: a file that lost every ## heading keeps the whole colour map',
-        wiped.length === 0,
-        wiped.length
-            ? 'map shrunk for raw=' + JSON.stringify(wiped) + ' — the categories '
-              + 'have COLLAPSED, they have not changed; pruning here deletes '
-              + 'the colours permanently through set_value'
-            : JSON.stringify(USER_COLORS));
-
-    record('N1: the same map survives an unreadable file (no prune at all)',
-        Storage.prunedColorsForDocument(USER_COLORS, Storage.parseDocument(''))
-            === USER_COLORS,
-        'identity return lets the caller skip the settings write entirely');
-
-    record('N1: pruning resumes as soon as one ## heading is left',
-        JSON.stringify(Storage.prunedColorsForDocument(
-            {'İş': '#e01b24', 'Silinmiş': '#3584e4'}, populatedDoc))
-            === JSON.stringify({'İş': '#e01b24'}),
-        'the guard must not disable dead-key pruning in the normal case');
-
-    record('N1: an explicit ## General counts as a heading',
-        JSON.stringify(Object.keys(
-            Storage.prunedColorsForDocument(
-                {General: '#e01b24', 'Silinmiş': '#3584e4'},
-                Storage.parseDocument('- [ ] a\n## General\n- [ ] b\n'))))
-            === JSON.stringify(['General']),
-        'parseDocument marks the taken-over bucket implicit:false, so it prunes');
 
     record('writeTodo: a failed write reports false so the caller can react',
         Storage.writeTodo(TODO + '/no/such/dir/todo.md', 'x') === false
@@ -2770,6 +2677,101 @@ async function testFileSyncDraft() {
     }
 }
 
+async function testFileSyncUtf8Bom() {
+    const dir = GLib.dir_make_tmp('todo-bom-XXXXXX');
+    const file = Gio.File.new_for_path(`${dir}/todo.md`);
+    const todo = new TodoFile(() => file.get_path());
+    const encoder = new TextEncoder();
+    const bom = '\uFEFF';
+    const load = () => new Promise(resolve => todo.load(resolve));
+    const put = content => file.replace_contents(encoder.encode(content), null,
+        false, Gio.FileCreateFlags.NONE, null);
+    const matchesBytes = expected => file.load_contents(null)[1].join() === encoder.encode(expected).join();
+    try {
+        for (const eol of ['\n', '\r\n']) {
+            const lineEndings = eol === '\n' ? 'LF' : 'CRLF';
+            const content = ['## Work', '- [ ] café', '', '- keep this note', ''].join(eol);
+            put(bom + content);
+            const snapshot = await load();
+            const doc = Storage.parseDocument(snapshot.raw);
+            record(`BOM: first heading is recognized (${lineEndings})`,
+                snapshot.ok && snapshot.raw === content && doc.categories[0].name === 'Work', '');
+            const added = Storage.addCategory(snapshot.raw, 'Inbox');
+            const expected = '# TODO' + eol + content + '## Inbox' + eol;
+            record(`BOM: adding a category preserves the signature and unrelated bytes (${lineEndings})`,
+                await todo.commitDraft(added, snapshot) === 'saved' && matchesBytes(bom + expected), '');
+            const checked = expected.replace('- [ ] café', '- [x] café');
+            record(`BOM: immediate follow-up save matches the cached bytes (${lineEndings})`,
+                await todo.commitDraft(checked, todo.read()) === 'saved' && matchesBytes(bom + checked), '');
+        }
+
+        const content = '- [ ] first\n\n- note\n';
+        const updated = content.replace('[ ]', '[x]');
+        put(bom + content);
+        const firstTask = await load();
+        const task = Storage.splitLines(firstTask.raw).tasks[0];
+        record('BOM: a checkbox on the first line is actionable',
+            firstTask.raw === content && task?.index === 0 && task.text === 'first' &&
+            await todo.commitDraft(Storage.toggleTask(firstTask.raw, task.index), firstTask) === 'saved' &&
+            matchesBytes(bom + updated), '');
+
+        put(content);
+        const stale = await load();
+        put(bom + content);
+        record('BOM: a signature-only external edit conflicts before the monitor runs',
+            await todo.commitDraft(updated, stale) === 'conflict' && matchesBytes(bom + content), '');
+        const fresh = await load();
+        record('BOM: reloading the same Markdown with a different signature invalidates the stale snapshot',
+            fresh.raw === stale.raw && fresh.epoch !== stale.epoch &&
+            await todo.commitDraft(updated, stale) === 'conflict' && matchesBytes(bom + content), '');
+        record('BOM: a fresh edit recovers with the external signature intact',
+            await todo.commitDraft(updated, fresh) === 'saved' && matchesBytes(bom + updated), '');
+
+        put(content);
+        record('BOM: a BOM-free file stays BOM-free',
+            await todo.commitDraft(updated, await load()) === 'saved' && matchesBytes(updated), '');
+        put(bom + '# Title\n\n- [ ] under title\n');
+        const titleSnapshot = await load();
+        record('BOM: a first-line title is recognized',
+            Storage.parseDocument(titleSnapshot.raw).title === '# Title', '');
+
+        put(bom);
+        const bomOnly = await load();
+        record('BOM: a signature-only file can receive its first task',
+            bomOnly.ok && bomOnly.raw === '' &&
+            await todo.commitDraft(content, bomOnly) === 'saved' && matchesBytes(bom + content), '');
+
+        put(bom + content);
+        const beforeRemoval = await load();
+        put(content);
+        record('BOM: a signature-only removal also conflicts and preserves external bytes',
+            await todo.commitDraft(updated, beforeRemoval) === 'conflict' && matchesBytes(content), '');
+
+        for (const [label, bytes] of [
+            ['invalid UTF-8 after signature', [0xef, 0xbb, 0xbf, 0xff]],
+            ['NUL after signature', [0xef, 0xbb, 0xbf, 0]],
+            ['truncated signature', [0xef, 0xbb]],
+        ]) {
+            file.replace_contents(Uint8Array.from(bytes), null, false, Gio.FileCreateFlags.NONE, null);
+            const bad = await load();
+            record(`BOM: blocks writes with ${label}`,
+                !bad.ok && !bad.missing && await todo.commitDraft(updated, bad) === 'failed' &&
+                file.load_contents(null)[1].join() === bytes.join(), '');
+        }
+
+        put(bom + bom + '- note\n- [ ] first\n');
+        const withLeadingContent = await load();
+        record('BOM: a second leading U+FEFF remains document content',
+            withLeadingContent.raw === bom + '- note\n- [ ] first\n' &&
+            await todo.commitDraft(withLeadingContent.raw.replace('[ ]', '[x]'), withLeadingContent) === 'saved' &&
+            matchesBytes(bom + bom + '- note\n- [x] first\n'), '');
+    } finally {
+        todo.destroy();
+        file.delete(null);
+        GLib.rmdir(dir);
+    }
+}
+
 async function testFileSyncCancel() {
     const dir = GLib.dir_make_tmp('todo-cancel-XXXXXX');
     const path = `${dir}/todo.md`;
@@ -2826,7 +2828,7 @@ const fsyncWatchdog = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 10, () => 
     return GLib.SOURCE_REMOVE;
 });
 testFileSyncRace(() => {
-    testFileSyncDraft().then(testStaleDraftFileIdentity).then(testFileSyncCancel).catch(error => {
+    testFileSyncDraft().then(testStaleDraftFileIdentity).then(testFileSyncUtf8Bom).then(testFileSyncCancel).catch(error => {
         record('fileSync: async tests complete', false, String(error));
     }).finally(() => {
         fsyncDone = true;

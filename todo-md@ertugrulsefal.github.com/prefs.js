@@ -138,7 +138,7 @@ export default class TodoMDPreferences extends ExtensionPreferences {
         let raw = '';
         try {
             const [, bytes] = Gio.File.new_for_path(path).load_contents(null);
-            raw = bytes ? new TextDecoder().decode(bytes) : '';
+            raw = bytes ? Storage.decodeTodo(bytes, {fatal: false}).raw : '';
         } catch (e) {
             raw = '';
         }
